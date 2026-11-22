@@ -1,4 +1,5 @@
 {
   "name": "AutoQA.Maze2DTests",
+  "references": ["AutoQA.Core"],
   "optionalUnityReferences": ["TestAssemblies"]
 }

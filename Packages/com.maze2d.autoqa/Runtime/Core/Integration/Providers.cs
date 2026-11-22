@@ -4,6 +4,7 @@ using UnityEngine;
 namespace AutoQA
 {
     /// <summary>Game integration hook that adds meaningful game facts and screen identity to an observation.</summary>
+    public interface IScenarioConfigurationProvider { void ConfigureScenario(QAScenario scenario); }
     public interface IGameContextProvider { void CollectContext(Observation observation); }
     /// <summary>Supplies an explicit readiness signal. Without a provider the runtime reports unavailable.</summary>
     public interface IReadinessProvider { Readiness GetReadiness(); }

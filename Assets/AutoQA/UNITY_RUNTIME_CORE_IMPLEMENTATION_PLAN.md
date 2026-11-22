@@ -179,3 +179,23 @@ Play Mode: реальні Button/TMP_InputField callbacks; disabled/знищен
 ## 8. Результат першої ітерації
 
 Переносимий Unity-пакет із Observer, Executor, Session Controller і контрактами інтеграції; окремий Maze2D adapter; перевірений сценарій без моделі та транспорту. Наступний етап підключає Editor/CLI adapter до існуючого runtime facade.
+
+## Architecture update: in-process Runner (2026-11-22)
+
+The implemented Runner owns the QA loop inside Unity Editor and Player.
+ScriptableObject scenarios/configs plus a runtime API replace the external Host
+for orchestration. Editor Pipeline commands start/status/cancel this same Runner.
+FixedSequencePolicy is implemented; model integration and transition graph remain
+future work. Waiting observations are captured once per real second; configurable
+real-time action pacing can be changed during a run without changing timeScale.
+See README.md for current launch instructions and validation results.
+
+## Goal-driven scenario update
+
+QAScenario now contains a goal and optional testData/gameDescription TextAssets,
+not authored steps. Local Ollaya selects actions through the verified choice API.
+Maze2D fixtures and oracle read scenario test data. Fixed sequences are only
+explicit test doubles. See README.md for the current model-quality acceptance
+failure and the distinction between runtime tests and Ollaya integration tests.
+
+Current behavior: automatic game success checks and configuredGameplay are removed. The user assesses outcomes visually. Runner retains readiness, pacing, technical errors, limits and manual cancellation; Completed/Stopped do not indicate test success.

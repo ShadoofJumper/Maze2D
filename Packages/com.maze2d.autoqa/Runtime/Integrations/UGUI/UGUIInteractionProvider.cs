@@ -37,8 +37,8 @@ namespace AutoQA.UGUI
                 {
                     var values = data?.GetValues(field);
                     if (values == null) continue;
-                    foreach (var value in values.Where(v => v != null).Distinct())
-                        Add(context, selectable, id, key, "setValue", value, "Set " + label + " to " + value);
+                    foreach (var value in values.Where(v => v != null && v != field.text).Distinct())
+                        Add(context, selectable, id, key, "setValue", value, "Set " + (string.IsNullOrEmpty(key) ? label : key) + " from " + field.text + " to " + value);
                 }
             }
         }

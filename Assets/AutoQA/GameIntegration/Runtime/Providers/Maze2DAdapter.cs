@@ -13,9 +13,18 @@ using GameCore.Entity.Player;
 
 namespace AutoQA.Maze2D
 {
-    public sealed class Maze2DAdapter : IGameContextProvider, IReadinessProvider, ITestOracle, ITestDataProvider, ISemanticProvider
+    public sealed class Maze2DAdapter : IGameContextProvider, IReadinessProvider, ITestDataProvider, ISemanticProvider, IScenarioConfigurationProvider
     {
-        public const int FixtureWidth = 8, FixtureHeight = 7, FixtureExits = 2;
+        [System.Serializable] sealed class Parameters { public int width, height, exits; }
+        Parameters requested;
+        public void ConfigureScenario(QAScenario scenario)
+        {
+            if (!scenario.testData) throw new System.ArgumentException("Maze2D requires a test-data JSON file");
+            var data = JsonUtility.FromJson<Parameters>(scenario.testData.text);
+            if (data == null || data.width < 5 || data.width > 20 || data.height < 5 || data.height > 15 || data.exits < 1 || data.exits > 5)
+                throw new System.ArgumentException("Invalid Maze2D test data: width 5-20, height 5-15, exits 1-5");
+            requested = data;
+        }
         static T Find<T>() where T : UnityEngine.Object => UnityEngine.Object.FindFirstObjectByType<T>();
         static GameSetupService Setup => ProjectContext.HasInstance ? ProjectContext.Instance.Container.TryResolve<GameSetupService>() : null;
         static GameMechanicsService Mechanics
@@ -56,14 +65,6 @@ namespace AutoQA.Maze2D
             return mechanics != null && GameFieldReader.Read<PlayerEntityController>(mechanics, "_player") != null
                 && Find<PlayerEntityView>() && Camera.main;
         }
-        public void Evaluate(Observation observation)
-        {
-            var config = Setup?.MazeConfig;
-            var success = observation.scene == GameConstants.GamePlayScene && GameplayInitialized() && config != null
-                && config.Value.Width == FixtureWidth && config.Value.Height == FixtureHeight && config.Value.NumberOfExits == FixtureExits;
-            observation.checks.Add(new CheckResult { key = "configuredGameplay", status = success ? "passed" : "pending",
-                description = "Gameplay initialized with width=8, height=7, exits=2" });
-        }
         public string GetKey(Component target)
         {
             var menu = target.GetComponentInParent<MainMenuScreen>();
@@ -77,16 +78,18 @@ namespace AutoQA.Maze2D
             if (target == GameFieldReader.Read<Component>(lobby, "_exitNumberInput")) return "lobby.exits";
             return null;
         }
-        public bool IsAllowed(Component target) => GetKey(target) != "menu.exit";
+        public bool IsAllowed(Component target) => !target.GetComponentInParent<QARunnerPanel>() && GetKey(target) != "menu.exit";
         public IEnumerable<string> GetValues(Component target)
         {
+            if (requested == null) return System.Array.Empty<string>();
             switch (GetKey(target))
             {
-                case "lobby.width": return new[] { FixtureWidth.ToString() };
-                case "lobby.height": return new[] { FixtureHeight.ToString() };
-                case "lobby.exits": return new[] { FixtureExits.ToString() };
+                case "lobby.width": return new[] { requested.width.ToString() };
+                case "lobby.height": return new[] { requested.height.ToString() };
+                case "lobby.exits": return new[] { requested.exits.ToString() };
                 default: return System.Array.Empty<string>();
             }
         }
     }
 }
+
