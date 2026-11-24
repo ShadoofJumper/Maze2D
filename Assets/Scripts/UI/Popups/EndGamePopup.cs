@@ -28,6 +28,9 @@ namespace UI.Popups
         [SerializeField] private Button _restartButton;
         [SerializeField] private Button _exitButton;
 
+        public bool ExitRequested { get; private set; }
+        public Button ExitButton => _exitButton;
+
         private const string _sessionTimeText = "Time: {0}";
         private const string _stepsUsedText = "Steps: {0}";
 
@@ -38,8 +41,9 @@ namespace UI.Popups
             _exitButton.onClick.AsObservable().Subscribe(
                 (x) =>
                 {
+                    ExitRequested = true;
+                    HideDeclining();
                     SceneManager.LoadScene(GameConstants.MainMenuScene);
-                    HideSuccessfully(PopupOutputParameter.Empty);
                 });
         }
 

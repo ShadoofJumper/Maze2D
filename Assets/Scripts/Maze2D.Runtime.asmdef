@@ -1,0 +1,12 @@
+{
+  "name": "Maze2D.Runtime",
+  "references": [
+    "Common",
+    "UI",
+    "Zenject",
+    "UniRx",
+    "Unity.TextMeshPro",
+    "Unity.ugui",
+    "Unity.VisualScripting.Core"
+  ]
+}

@@ -20,6 +20,7 @@ namespace GameCore.Installers
 
         public override void InstallBindings()
         {
+            Container.BindInterfacesAndSelfTo<GameCore.MazeSolver.MazeSolver>().AsSingle();
             //game session model initialization
             Container.Bind<GameSessionModel>().AsSingle().NonLazy();
 

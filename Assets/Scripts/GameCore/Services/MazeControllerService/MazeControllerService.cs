@@ -1,4 +1,5 @@
-﻿using GameCore.Controllers.MazeBuilder;
+﻿using System;
+using GameCore.Controllers.MazeBuilder;
 using GameCore.Data;
 using GameCore.Services.SceneControllerService;
 using UnityEngine;
@@ -8,8 +9,13 @@ namespace GameCore.Services.MazeControllerService
     public class MazeControllerService: IMazeControllerService
     {
         private ISceneControllerService _sceneControllerService;
+        private readonly GameSetupService _setup;
+        public int LastGenerationSeed { get; private set; }
         
         private MazeCell[,] _currentMaze;
+        public int? GenerationSeed { get; set; }
+        public int Width => _currentMaze.GetLength(0);
+        public int Height => _currentMaze.GetLength(1);
         private Vector3 _mazeCenter;
 
         private const float MAZE_CELL_OFFSET = 0.5f;
@@ -19,9 +25,10 @@ namespace GameCore.Services.MazeControllerService
         public float MazeCellSize => MAZE_CELL_SIZE;
         public Vector3 MazeCenter => _mazeCenter;
 
-        public MazeControllerService(ISceneControllerService sceneControllerService)
+        public MazeControllerService(ISceneControllerService sceneControllerService, GameSetupService setup)
         {
             _sceneControllerService = sceneControllerService;
+            _setup = setup;
         }
 
         private void BuildMazeView(MazeCell[,] mazeData)
@@ -35,7 +42,8 @@ namespace GameCore.Services.MazeControllerService
         
         public void CreateTheMaze(MazeConfig mazeConfig)
         {
-            MazeGenerator mazeGenerator = new MazeGenerator(mazeConfig.Width, mazeConfig.Height, mazeConfig.NumberOfExits);
+            LastGenerationSeed = GenerationSeed ?? _setup.GenerationSeed ?? Environment.TickCount;
+            MazeGenerator mazeGenerator = new MazeGenerator(mazeConfig.Width, mazeConfig.Height, mazeConfig.NumberOfExits, LastGenerationSeed);
             _currentMaze = mazeGenerator.Generate();
             BuildMazeView(_currentMaze);
             _mazeCenter = new Vector3(mazeGenerator.StartCell.x, mazeGenerator.StartCell.y, 0);

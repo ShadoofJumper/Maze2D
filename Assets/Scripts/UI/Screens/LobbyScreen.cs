@@ -22,6 +22,10 @@ namespace UI.Screens
 
         [SerializeField] private TextMeshProUGUI _oversideWarningText;
         
+        public Button PlayButton => _playButton;
+        public TMP_InputField WidthInput => _widthInput;
+        public TMP_InputField HeightInput => _heightInput;
+        public TMP_InputField ExitsInput => _exitNumberInput;
         private IUIManager _uiManager;
         private GameSetupService _gameSetupService;
         private MazeConfig _currentMazeConfig;

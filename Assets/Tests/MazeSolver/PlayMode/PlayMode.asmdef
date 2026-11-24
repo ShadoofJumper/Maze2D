@@ -1,0 +1,15 @@
+{
+  "name": "MazeSolver.PlayModeTests",
+  "references": [
+    "Maze2D.Runtime",
+    "Common",
+    "UI",
+    "Zenject",
+    "Unity.TextMeshPro",
+    "Unity.ugui"
+  ],
+  "optionalUnityReferences": [
+    "TestAssemblies"
+  ],
+  "includePlatforms": []
+}

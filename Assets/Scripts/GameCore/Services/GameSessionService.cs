@@ -45,8 +45,9 @@ namespace GameCore.Services
             var sessionTime = $"{_gameSessionModel.TimePast.minutes:00}:{_gameSessionModel.TimePast.seconds:00}";
             var steps = _gameSessionModel.Steps.ToString();
             SaveIfBestResult();
-            _uiManager.Get<EndGamePopup>().Show(new EndGamePopupArgs(sessionTime, steps)).SubscribeOnClose(
-                _ => RestartLevel());
+            var popup = _uiManager.Get<EndGamePopup>();
+            popup.Show(new EndGamePopupArgs(sessionTime, steps)).SubscribeOnClose(
+                _ => { if (!popup.ExitRequested) RestartLevel(); });
         }
 
         private void SaveIfBestResult()

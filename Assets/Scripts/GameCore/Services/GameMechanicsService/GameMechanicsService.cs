@@ -22,6 +22,8 @@ namespace GameCore.Services.GameMechanicsService
         private GameSessionModel _gameSessionModel;
         
         private PlayerEntityController _player;
+        public PlayerEntityController Player => _player;
+        public bool IsComplete { get; private set; }
 
         public Action OnGameComplete { get; set; }
         
@@ -40,6 +42,8 @@ namespace GameCore.Services.GameMechanicsService
         
         public void StartGame()
         {
+            _player?.Dispose();
+            IsComplete = false;
             CreateMaze();
             CreatePlayer();
             SetCameraInMazeCenter();
@@ -63,6 +67,7 @@ namespace GameCore.Services.GameMechanicsService
         {
             if (_mazeControllerService.IsCellIsExit(mazeCell))
             {
+                IsComplete = true;
                 OnGameComplete?.Invoke();
             }
         }

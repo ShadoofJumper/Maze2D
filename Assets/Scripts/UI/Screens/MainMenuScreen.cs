@@ -14,6 +14,7 @@ namespace UI.Screens
         [SerializeField] private Button _exitGame;
         [SerializeField] private TextMeshProUGUI _bestResultText;
 
+        public Button PlayButton => _playButton;
         private IUIManager _uiManager;
         private IGameProgressService _playerPrefsGameProgressService;
 

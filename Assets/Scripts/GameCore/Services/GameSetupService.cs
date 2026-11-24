@@ -7,6 +7,7 @@ namespace GameCore.Services
     public class GameSetupService : IInitializable
     {
         private MazeConfig _mazeConfig;
+        public int? GenerationSeed { get; set; }
         public MazeConfig MazeConfig => _mazeConfig;
 
         public void Initialize()

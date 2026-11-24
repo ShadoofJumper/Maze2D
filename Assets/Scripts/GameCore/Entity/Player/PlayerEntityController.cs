@@ -32,12 +32,18 @@ namespace GameCore.Entity.Player
             _playerEntityView.transform.position = position;
         }
 
-        private void TryMoveInDirection(Vector2 dir)
+        public bool ManualInputEnabled { get; set; } = true;
+        public bool IsMoving => _playerEntityView.IsMoving;
+        public Vector2Int Cell => Vector2Int.RoundToInt(_mazeControllerService.WorldPosToMaze(_playerEntityView.transform.position));
+        private void TryMoveInDirection(Vector2 dir) { if (ManualInputEnabled) TryMove(dir); }
+
+        public bool TryMove(Vector2 dir)
         {
             if (_playerEntityView.IsMoving)
             {
-                return;
+                return false;
             }
+            if (dir != Vector2.up && dir != Vector2.right && dir != Vector2.down && dir != Vector2.left) return false;
             var targetPos = _playerEntityView.transform.position + new Vector3(dir.x,dir.y,0);
             var targetCell = _mazeControllerService.WorldPosToMaze(targetPos);
             if (_mazeControllerService.IsCellFree(targetCell))
@@ -45,7 +51,9 @@ namespace GameCore.Entity.Player
                 var playerNewPos = _mazeControllerService.MazeCoordToWorld(targetCell);
                 _playerEntityView.MoveTo(playerNewPos);
                 OnSuccessStep?.Invoke(targetCell);
+                return true;
             }
+            return false;
         }
 
         public void Dispose()

@@ -11,12 +11,13 @@ namespace GameCore.Controllers.MazeBuilder
         private readonly int _exitCount;
 
         private MazeCell[,] _map;
-        private readonly System.Random _random = new System.Random();
+        private readonly System.Random _random;
 
         public Vector2Int StartCell { get; private set; }
 
-        public MazeGenerator(int width, int height, int exitCount)
+        public MazeGenerator(int width, int height, int exitCount, int? seed = null)
         {
+            _random = seed.HasValue ? new System.Random(seed.Value) : new System.Random();
             _width = MakeOdd(width);
             _height = MakeOdd(height);
             _exitCount = Mathf.Max(1, exitCount);
