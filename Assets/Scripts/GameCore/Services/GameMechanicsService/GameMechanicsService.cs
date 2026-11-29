@@ -42,7 +42,7 @@ namespace GameCore.Services.GameMechanicsService
         
         public void StartGame()
         {
-            _player?.Dispose();
+            DisposePlayer();
             IsComplete = false;
             CreateMaze();
             CreatePlayer();
@@ -84,7 +84,17 @@ namespace GameCore.Services.GameMechanicsService
 
         public void Dispose()
         {
-            _player?.Dispose();
+            DisposePlayer();
+        }
+
+        private void DisposePlayer()
+        {
+            if (_player == null)
+                return;
+
+            _player.OnSuccessStep -= OnSuccessStep;
+            _player.Dispose();
+            _player = null;
         }
     }
 }

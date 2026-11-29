@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using GameCore;
+using GameCore.Controllers.MazeBuilder;
 using GameCore.MazeSolver;
 using GameCore.Services.GameMechanicsService;
 using GameCore.Services.MazeControllerService;
@@ -21,8 +22,13 @@ namespace GameCore.MazeSolver
         public Task<string> DecideAsync(SolverState state, MazeSolverSettings settings, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
-            var move = state.moves.OrderBy(m => state.explored.First(c => c.x == m.x && c.y == m.y).kind == "Exit" ? -1 : m.visits).First();
-            return Task.FromResult("{\"answers\":{\"action\":{\"type\":\"choice\",\"choice\":\"" + move.id + "\"}}}");
+            var move = state.moves.Where(m => m.IsWalkable)
+                .OrderByDescending(m => m.cellType == MazeCellType.Exit)
+                .ThenBy(m => m.visits > 0)
+                .ThenBy(m => m.traversals)
+                .ThenBy(m => m.visits)
+                .First();
+            return Task.FromResult(move.id);
         }
     }
     public sealed class FlowSteps

@@ -1,14 +1,34 @@
 # MazeSolver
 
-Runtime lives in GameCore and never uses AutoQA or QARunner. It is resolved from the gameplay SceneContext and runs only when RunAsync is called. IMazeDecisionModel can be replaced by a test double before a run.
+MazeSolver runs from the gameplay SceneContext. The Maze QA menu is available
+in Unity Editor and local Development Builds and offers offline and JEV runs.
 
-Unity Test Runner:
-- EditMode: MazeProtocolTests validates the choice protocol.
-- PlayMode: MazeFlowTests covers lobby, configuration, a complete server-free flow, invalid replies, cancellation, and two real AI flows.
-- Category MazeSolverAIIntegration requires http://127.0.0.1:11435/v1/systemone, model laya. An unavailable server fails the test.
+## JEV setup
 
-FlowSteps exposes composable IEnumerator steps; NUnit tests do not invoke one another. Tests use real UI controls, restore saved score keys, and set seed 42. Dimensions are normalized by the existing generator (15x10 becomes 15x11). Results include the actual seed, requests, replies and movements in Test Runner output.
+Create a Windows user environment variable named `JEV_API_KEY` with your existing
+API key from https://console.typesafe.ai/keys, then restart Unity (and Rider or Unity Hub if it launches the
+Editor). The Maze QA menu displays whether Unity can see the variable. Keep the
+value in the environment, outside the Git checkout and Unity assets.
 
-MazeSolverSettings configures endpoint, model, request/total/move deadlines and move budget. Defaults: 30s / 300s / 5s and 8 * actual width * actual height. Only current and adjacent cells are revealed to AI. There is no pathfinding fallback.
+The JEV client uses TypeSafe's `https://api.typesafe.ai/v1/systemone`. The
+default model is `jev-latest`. Each move starts with one Choice request. The
+state includes all four adjacent cell types, local visit and traversal counts,
+and up to four recent directions. JEV chooses among walkable directions and
+is instructed to enter an adjacent exit or keep exploring. The Unity Console logs the request
+and response bodies with the step number and HTTP status. Headers are omitted
+and any literal occurrence of the key in a body is redacted.
 
-Validation: source compilation with the installed Unity C# compiler succeeded. Batch PlayMode execution could not complete while the project was open; no passing Unity test result is claimed. Run the tests in the existing Editor Test Runner before merging.
+## Verification
+
+- EditMode `MazeProtocolTests` covers adjacent cell types, walkable directions, and
+  response parsing.
+- PlayMode `MazeFlowTests` covers the offline flow, an invalid direction,
+  cancellation, and a JEV integration flow.
+- Run the `MazeSolverAIIntegration` category separately with `JEV_API_KEY` set.
+  It makes live requests that consume credits. The scenario requests a
+  15×10 maze at seed 42 (normalized to 15×11) and requires a JEV decision for
+  each move. The 5×5 scenario uses the offline decision model. Use the Console to
+  inspect JEV calls and token usage returned by TypeSafe.
+
+`MazeSolverSettings` configures model, request, run and movement deadlines, and
+move budget. Defaults are 30s, 300s, 5s, and eight times the generated maze area.

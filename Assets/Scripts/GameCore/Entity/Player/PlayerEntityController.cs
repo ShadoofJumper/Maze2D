@@ -49,8 +49,7 @@ namespace GameCore.Entity.Player
             if (_mazeControllerService.IsCellFree(targetCell))
             {
                 var playerNewPos = _mazeControllerService.MazeCoordToWorld(targetCell);
-                _playerEntityView.MoveTo(playerNewPos);
-                OnSuccessStep?.Invoke(targetCell);
+                _playerEntityView.MoveTo(playerNewPos, () => OnSuccessStep?.Invoke(targetCell));
                 return true;
             }
             return false;

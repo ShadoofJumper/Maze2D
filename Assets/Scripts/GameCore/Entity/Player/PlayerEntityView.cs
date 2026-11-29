@@ -1,5 +1,6 @@
 ﻿using System.Collections;
 using UnityEngine;
+using System;
 
 namespace GameCore.Entity.Player
 {
@@ -12,17 +13,17 @@ namespace GameCore.Entity.Player
         
         public bool IsMoving => _isMoving;
         
-        public void MoveTo(Vector2 destination)
+        public void MoveTo(Vector2 destination, Action onArrival = null)
         {
             if (IsMoving)
                 return;
             if(_moveCoroutine != null)
                 StopCoroutine(_moveCoroutine);
-            _moveCoroutine = MoveWithDuration(destination, _playerMoveDuration);
+            _moveCoroutine = MoveWithDuration(destination, _playerMoveDuration, onArrival);
             StartCoroutine(_moveCoroutine);
         }
         
-        private IEnumerator MoveWithDuration(Vector2 destination, float duration)
+        private IEnumerator MoveWithDuration(Vector2 destination, float duration, Action onArrival)
         {
             _isMoving = true;
             float timeElapsed = 0;
@@ -36,6 +37,8 @@ namespace GameCore.Entity.Player
                 yield return null;
             }
             _isMoving = false;
+            _moveCoroutine = null;
+            onArrival?.Invoke();
         }
 
         private void OnDestroy()

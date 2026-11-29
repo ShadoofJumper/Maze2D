@@ -66,6 +66,9 @@ namespace GameCore.Services.MazeControllerService
             return _currentMaze[(int)cellPos.x, (int)cellPos.y].Type == MazeCellType.Exit;
         }
 
+        public MazeCellType GetCellType(Vector2Int cellPos) =>
+            IsInsideMap(cellPos) ? _currentMaze[cellPos.x, cellPos.y].Type : MazeCellType.Wall;
+
         private bool IsInsideMap(Vector2 cellPos)
         {
             return cellPos.x >= 0 && cellPos.y >= 0 &&

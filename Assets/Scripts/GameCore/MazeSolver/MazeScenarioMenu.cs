@@ -13,7 +13,6 @@ namespace GameCore.MazeSolver
     {
         CancellationTokenSource run;
         bool expanded;
-        string endpoint = new MazeSolverSettings().endpoint;
         string status = "Ready";
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -34,8 +33,9 @@ namespace GameCore.MazeSolver
             if (expanded)
             {
                 GUILayout.Label(status);
-                GUILayout.Label("Ollaya endpoint");
-                endpoint = GUILayout.TextField(endpoint);
+                GUILayout.Label(JevMazeClient.IsConfigured
+                    ? "JEV API key configured"
+                    : "Set JEV_API_KEY to your TypeSafe Console key and restart Unity");
                 if (run != null)
                 {
                     if (GUILayout.Button("Cancel")) run.Cancel();
@@ -43,11 +43,11 @@ namespace GameCore.MazeSolver
                 else
                 {
                     if (GUILayout.Button("Full 5 x 5 (offline)")) StartFull(5, 5, 1, false);
-                    if (GUILayout.Button("Full 5 x 5 (AI)")) StartFull(5, 5, 1, true);
-                    if (GUILayout.Button("Full 15 x 10 (AI)")) StartFull(15, 10, 2, true);
+                    if (GUILayout.Button("Full 5 x 5 (JEV)")) StartFull(5, 5, 1, true);
+                    if (GUILayout.Button("Full 15 x 10 (JEV)")) StartFull(15, 10, 2, true);
                     if (SceneManager.GetActiveScene().name == GameConstants.GamePlayScene
                         && FlowSteps.Visible<UI.Popups.EndGamePopup>() == null
-                        && GUILayout.Button("Solve current maze (AI)"))
+                        && GUILayout.Button("Solve current maze (JEV)"))
                     {
                         StartScenario((steps, token, settings) => steps.SolveGameplay(true, token, settings));
                     }
@@ -75,7 +75,7 @@ namespace GameCore.MazeSolver
             run = new CancellationTokenSource();
             status = "Running...";
             var steps = new FlowSteps { Report = message => Debug.Log(message) };
-            StartCoroutine(Execute(scenario(steps, run.Token, new MazeSolverSettings { endpoint = endpoint })));
+            StartCoroutine(Execute(scenario(steps, run.Token, new MazeSolverSettings())));
         }
 
         IEnumerator Execute(IEnumerator scenario)
