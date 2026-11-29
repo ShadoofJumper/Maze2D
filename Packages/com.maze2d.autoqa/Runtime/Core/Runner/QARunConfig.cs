@@ -7,7 +7,6 @@ namespace AutoQA {
     {
         public string initialScene = "MainMenuScene";
         public int maxSteps = 100;
-        public OllayaSettings ollaya;
         public float totalTimeoutSeconds = 120, readinessTimeoutSeconds = 15,
             decisionTimeoutSeconds = 10, commandTimeoutSeconds = 10, delayBetweenActionsSeconds;
         public void Validate()

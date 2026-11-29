@@ -3,9 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using GameCore.Controllers.MazeBuilder;
+using GameCore.Arena;
 using GameCore.Services.GameMechanicsService;
-using GameCore.Services.MazeControllerService;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
@@ -13,77 +12,165 @@ using UnityEngine.Networking;
 
 namespace GameCore.MazeSolver
 {
-    [Serializable] public sealed class MazeSolverSettings
+    [Serializable]
+    public sealed class MazeSolverSettings
     {
         public string model = "jev-latest";
-        public float requestSeconds = 30, totalSeconds = 300, moveSeconds = 5;
+        public float requestSeconds = 30, totalSeconds = 1800;
         public int maxMoves;
     }
-    [Serializable] public sealed class MoveOption
+
+    public sealed class SolverState
     {
-        public string id;
-        public int x, y, visits, traversals;
-        public MazeCellType cellType;
-        public bool backtrack;
-        public bool IsWalkable => cellType == MazeCellType.Floor || cellType == MazeCellType.Exit;
+        private static readonly Dictionary<ArenaAction, string> ActionIds = new()
+        {
+            [ArenaAction.Wait] = "wait",
+            [ArenaAction.Up] = "move_up",
+            [ArenaAction.Down] = "move_down",
+            [ArenaAction.Left] = "move_left",
+            [ArenaAction.Right] = "move_right",
+            [ArenaAction.PlaceBomb] = "place_bomb"
+        };
+
+        public IReadOnlyDictionary<string, ArenaAction> Actions { get; }
+        public string Situation { get; }
+        public object Payload { get; }
+
+        public SolverState(ArenaMatch match, IEnumerable<string> recentActions)
+        {
+            Actions = ActionIds.Where(pair => match.CanAct(pair.Key)).ToDictionary(pair => pair.Value, pair => pair.Key);
+            var forecast = match.ForecastIgnitions().ToArray();
+            var enemies = match.Enemies.Where(enemy => enemy.Alive).ToArray();
+            bool imminent = forecast.Any(entry => entry.Cell == match.Player && entry.Tick - match.Tick <= 4);
+            bool adjacent = enemies.Any(enemy => Vector2Int.Distance(enemy.Cell, match.Player) <= 1);
+            Situation = imminent ? "blast" : adjacent ? "enemy" : match.ExitOpen ? "exit" : "attack";
+            var rows = new string[match.Height];
+            for (int y = 0; y < match.Height; y++)
+            {
+                var row = new char[match.Width];
+                for (int x = 0; x < match.Width; x++)
+                {
+                    row[x] = match.Tile(new Vector2Int(x, y)) switch
+                    {
+                        ArenaTile.Wall => '#',
+                        ArenaTile.Block => 'B',
+                        _ => '.'
+                    };
+                }
+                rows[y] = new string(row);
+            }
+            Payload = new
+            {
+                player = Position(match.Player),
+                actionBlastRisk = Actions.ToDictionary(pair => pair.Key, pair =>
+                {
+                    var destination = match.Destination(pair.Value);
+                    int? ticksUntilBlast = forecast.Where(entry => entry.Cell == destination)
+                        .Select(entry => (int?)(entry.Tick - match.Tick)).Min();
+                    bool flameNextTick = match.Flames.TryGetValue(destination, out int expiresAt) &&
+                        expiresAt > match.Tick + 1;
+                    return new
+                    {
+                        destination = Position(destination),
+                        ticksUntilBlast,
+                        hitNextTick = flameNextTick || ticksUntilBlast == 1
+                    };
+                }),
+                map = rows,
+                exit = Position(match.Exit),
+                exitOpen = match.ExitOpen,
+                enemies = enemies.Select(enemy => new { cell = Position(enemy.Cell), direction = Position(enemy.Direction) }).ToArray(),
+                enemyMovesNextTick = (match.Tick + 1) % 2 == 0,
+                bombs = match.Bombs.Select(bomb => new { cell = Position(bomb.Cell), ticksUntilBlast = bomb.DetonatesAt - match.Tick }).ToArray(),
+                flames = match.Flames.Select(pair => new { cell = Position(pair.Key), ticksUntilExpiry = pair.Value - match.Tick }).ToArray(),
+                forecast = forecast.Select(pair => new { cell = Position(pair.Cell), ticksUntilBlast = pair.Tick - match.Tick }).ToArray(),
+                remainingTicks = match.RemainingTicks,
+                fuseTicks = match.FuseTicks,
+                blastRadius = match.Radius,
+                bombCapacity = match.Capacity,
+                recentActions = recentActions.ToArray()
+            };
+        }
+
+        private static object Position(Vector2Int cell) => new { x = cell.x, y = cell.y };
     }
-    [Serializable] public sealed class SolverState
-    {
-        public int x, y, step;
-        public MoveOption[] moves;
-        public string[] recentActions;
-    }
+
     public sealed class MazeSolverResult
     {
         public string status, reason;
         public int moves;
+        public int requests;
+        public double requestMilliseconds;
         public float seconds;
-        public readonly List<string> journal = new List<string>();
+        public readonly List<string> journal = new();
         public bool Succeeded => status == "Completed";
     }
+
     public interface IMazeDecisionModel
     {
         Task<string> DecideAsync(SolverState state, MazeSolverSettings settings, CancellationToken token);
     }
+
     public interface IMazeSolver
     {
         Task<MazeSolverResult> RunAsync(MazeSolverSettings settings, CancellationToken token);
     }
+
     public sealed class JevMazeClient : IMazeDecisionModel
     {
-        const string ApiKeyVariable = "JEV_API_KEY";
-        const string Endpoint = "https://api.typesafe.ai/v1/systemone";
+        private const string Endpoint = "https://api.typesafe.ai/v1/systemone";
+        private const string ApiKeyVariable = "JEV_API_KEY";
         public static bool IsConfigured => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(ApiKeyVariable));
+
+        internal sealed class RetryableError : Exception
+        {
+            public RetryableError(string message) : base(message) { }
+        }
 
         public static string BuildRequest(SolverState state, string model)
         {
-            var criteria = new JObject();
-            foreach (var move in state.moves.Where(move => move.IsWalkable))
-                criteria.Add(move.id, "Move " + move.id);
-
+            var focus = state.Situation switch
+            {
+                "blast" => "Escape the upcoming blast now. Pick a destination outside the blast footprint if one is reachable this tick. " +
+                    "If every destination is in the footprint, move toward a reachable exit from it in the remaining ticks. " +
+                    "Changing cells along the same blast line is only useful if it gets you closer to safety. " +
+                    "Do not wait, reverse course back into danger, or plant another bomb when you can keep escaping.",
+                "enemy" => "Avoid stepping into an enemy or swapping cells with one on its movement tick.",
+                "exit" => "Navigate to the open exit while avoiding remaining bombs and flames.",
+                _ => "Set up a blast that can hit moving enemies or remove blocks. Check your escape route before placing a bomb."
+            };
+            var criteria = state.Actions.ToDictionary(pair => pair.Key, pair => pair.Value switch
+            {
+                ArenaAction.Up => "Move one cell in +y",
+                ArenaAction.Down => "Move one cell in -y",
+                ArenaAction.Left => "Move one cell in -x",
+                ArenaAction.Right => "Move one cell in +x",
+                ArenaAction.PlaceBomb => "Place a bomb on your current cell and stay there this tick",
+                _ => "Stay in place for one tick"
+            });
             return JsonConvert.SerializeObject(new
             {
                 model,
-                state = new
-                {
-                    position = new { state.x, state.y },
-                    moves = state.moves.Select(move => new
-                    {
-                        move.id, move.x, move.y, cellType = move.cellType.ToString(),
-                        move.visits, move.traversals, move.backtrack
-                    }),
-                    recentActions = state.recentActions ?? Array.Empty<string>()
-                },
+                state = state.Payload,
                 questions = new
                 {
                     action = new
                     {
                         type = "choice",
-                        instructions = "Your goal is to reach an exit. Choose one direction from criteria using the adjacent cell types in state.moves. Choose an Exit whenever one is adjacent. Otherwise choose a Floor, preferring unvisited cells and then the least-traversed connection. Use recent actions to avoid short cycles, and backtrack when needed. Walls are impassable.",
+                        instructions = "Choose one action. Defeat both enemies with blasts, then reach the exit before time expires. " +
+                            "Touching an enemy or flame loses the run. Map rows are indexed by y, columns by x. " +
+                            "# is a wall, B is a breakable block, and . is open floor. " +
+                            "Player acts first, enemies can move next, then bombs detonate. " +
+                            "Use actionBlastRisk to compare destinations before choosing. hitNextTick means an existing bomb or flame will hit " +
+                            "the destination on this action; prefer an action with hitNextTick=false whenever possible. " +
+                            "ticksUntilBlast is measured from the current state (1 means impact after this action); null means no impact " +
+                            "from currently placed bombs. A new bomb is not included. Once safe, stay outside forecast blast cells until the flame expires. " +
+                            "Bombs block re-entry after leaving. Blasts extend in the four cardinal directions, " +
+                            "stop at walls or the first breakable block, chain-trigger bombs and leave flames for two ticks. " + focus,
                         criteria
                     }
                 }
-            }, Formatting.None);
+            });
         }
 
         public static string ParseResponse(string json)
@@ -92,12 +179,10 @@ namespace GameCore.MazeSolver
             {
                 var response = JObject.Parse(json);
                 var answer = response.SelectToken("answers.action") as JObject;
-                var type = answer?["type"];
                 var choice = answer?["choice"];
-                if (type?.Type != JTokenType.String || (string)type != "choice" ||
+                if (answer?["type"]?.Type != JTokenType.String || (string)answer["type"] != "choice" ||
                     choice?.Type != JTokenType.String || string.IsNullOrWhiteSpace((string)choice))
                     throw new InvalidOperationException("invalidModelChoice");
-
                 return (string)choice;
             }
             catch (JsonException)
@@ -113,59 +198,37 @@ namespace GameCore.MazeSolver
             var key = Environment.GetEnvironmentVariable(ApiKeyVariable);
             if (string.IsNullOrWhiteSpace(key))
                 throw new InvalidOperationException("jevMissingApiKey: set JEV_API_KEY and restart Unity");
+            using var web = new UnityWebRequest(Endpoint, "POST");
+            web.uploadHandler = new UploadHandlerRaw(System.Text.Encoding.UTF8.GetBytes(BuildRequest(state, settings.model)));
+            web.downloadHandler = new DownloadHandlerBuffer();
+            web.SetRequestHeader("Content-Type", "application/json");
+            web.SetRequestHeader("Authorization", "Bearer " + key);
+            web.redirectLimit = 0;
 
-            using (var web = new UnityWebRequest(Endpoint, "POST"))
+            var operation = web.SendWebRequest();
+            try
             {
-                var requestJson = BuildRequest(state, settings.model);
-                web.uploadHandler = new UploadHandlerRaw(System.Text.Encoding.UTF8.GetBytes(requestJson));
-                web.downloadHandler = new DownloadHandlerBuffer();
-                web.SetRequestHeader("Content-Type", "application/json");
-                web.SetRequestHeader("Authorization", "Bearer " + key);
-                web.redirectLimit = 0;
-                Debug.Log($"[MazeSolver] Step {state.step} JEV request JSON:\n{requestJson.Replace(key, "[REDACTED]")}");
-
-                var operation = web.SendWebRequest();
-                try
+                while (!operation.isDone)
                 {
-                    while (!operation.isDone)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        await Task.Yield();
-                    }
-
-                    var body = web.downloadHandler.text ?? string.Empty;
-                    var status = web.responseCode;
-                    if (status > 0)
-                        Debug.Log($"[MazeSolver] Step {state.step} JEV response (HTTP {status}):\n{body.Replace(key, "[REDACTED]")}");
-                    else
-                        Debug.Log($"[MazeSolver] Step {state.step} JEV request ended without an HTTP response");
-
                     token.ThrowIfCancellationRequested();
-                    if (web.result != UnityWebRequest.Result.Success)
-                        throw new InvalidOperationException(HttpFailure(status));
-
-                    return ParseResponse(body);
+                    await Task.Yield();
                 }
-                finally
+                token.ThrowIfCancellationRequested();
+                if (web.result == UnityWebRequest.Result.Success)
+                    return ParseResponse(web.downloadHandler.text);
+                long status = web.responseCode;
+                if (status == 429 || status >= 500) throw new RetryableError($"jevHttpError: HTTP {status}");
+                throw new InvalidOperationException(status switch
                 {
-                    if (!operation.isDone)
-                    {
-                        web.Abort();
-                        Debug.Log($"[MazeSolver] Step {state.step} JEV request stopped before receiving a response");
-                    }
-                }
+                    0 => "jevConnectionFailed",
+                    401 => "jevUnauthorized: check the TypeSafe Console key in JEV_API_KEY",
+                    402 => "jevInsufficientCredits",
+                    _ => $"jevHttpError: HTTP {status}"
+                });
             }
-        }
-
-        static string HttpFailure(long status)
-        {
-            switch (status)
+            finally
             {
-                case 0: return "jevConnectionFailed";
-                case 401: return "jevUnauthorized: check the TypeSafe Console key in JEV_API_KEY";
-                case 402: return "jevInsufficientCredits: check the TypeSafe account balance";
-                case 429: return "jevRateLimited";
-                default: return $"jevHttpError: HTTP {status}";
+                if (!operation.isDone) web.Abort();
             }
         }
 #else
@@ -176,147 +239,99 @@ namespace GameCore.MazeSolver
 
     public sealed class MazeSolver : IMazeSolver, IDisposable
     {
-        readonly GameMechanicsService game;
-        readonly MazeControllerService maze;
-        CancellationTokenSource lifetime = new CancellationTokenSource();
-        bool running;
+        private readonly GameMechanicsService game;
+        private readonly CancellationTokenSource lifetime = new();
+        private bool running;
         public IMazeDecisionModel Model { get; set; } = new JevMazeClient();
-        static readonly Vector2Int[] Directions = { Vector2Int.up, Vector2Int.right, Vector2Int.down, Vector2Int.left };
-        static readonly string[] Names = { "North", "East", "South", "West" };
-        public MazeSolver(GameMechanicsService game, MazeControllerService maze) { this.game = game; this.maze = maze; }
+
+        public MazeSolver(GameMechanicsService game) { this.game = game; }
+
         public async Task<MazeSolverResult> RunAsync(MazeSolverSettings settings, CancellationToken token)
         {
             if (running) throw new InvalidOperationException("Solver already running");
-            if (settings == null || settings.totalSeconds <= 0 || settings.requestSeconds <= 0 || settings.moveSeconds <= 0) throw new ArgumentException("Invalid solver limits");
+            if (settings == null || settings.requestSeconds <= 0 || settings.totalSeconds <= 0)
+                throw new ArgumentException("Invalid solver limits", nameof(settings));
+            var match = game.Match ?? throw new InvalidOperationException("Arena not ready");
             var model = Model;
-            running = true;
-            var start = Time.realtimeSinceStartup;
             var result = new MazeSolverResult();
-            var player = game.Player;
-            var previousInput = player.ManualInputEnabled;
-            var visits = new Dictionary<Vector2Int, int>();
-            var recentActions = new Queue<string>(4);
-            var traversals = new Dictionary<(Vector2Int, Vector2Int), int>();
-            Vector2Int? previousCell = null;
-            using (var cancel = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime.Token))
+            var recentActions = new Queue<string>();
+            var start = Time.realtimeSinceStartup;
+            using var run = CancellationTokenSource.CreateLinkedTokenSource(token, lifetime.Token);
+            run.CancelAfter(TimeSpan.FromSeconds(settings.totalSeconds));
+            running = true;
+            game.SetSolverControl(true);
+            result.journal.Add($"seed={match.Seed}; model={(model is JevMazeClient ? settings.model : model.GetType().Name)}");
+            try
             {
-                cancel.CancelAfter(TimeSpan.FromSeconds(settings.totalSeconds));
-                try
+                run.Token.ThrowIfCancellationRequested();
+                while (match.Outcome == ArenaOutcome.Playing)
                 {
-                    cancel.Token.ThrowIfCancellationRequested();
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-                    if (model is JevMazeClient && !JevMazeClient.IsConfigured)
-                        throw new InvalidOperationException("jevMissingApiKey: set JEV_API_KEY and restart Unity");
-#else
-                    if (model is JevMazeClient)
-                        throw new InvalidOperationException("jevRequiresDevelopmentBuild");
-#endif
-                    player.ManualInputEnabled = false;
-                    var budget = settings.maxMoves > 0 ? settings.maxMoves : 8 * maze.Width * maze.Height;
-                    while (!game.IsComplete)
-                    {
-                        cancel.Token.ThrowIfCancellationRequested();
-                        if (result.moves >= budget) throw new InvalidOperationException("moveBudgetExceeded");
-                        var pos = player.Cell;
-                        visits.TryGetValue(pos, out var currentVisits);
-                        visits[pos] = currentVisits + 1;
-                        var moves = Directions
-                            .Select((direction, index) => (target: pos + direction, id: Names[index]))
-                            .Select(move =>
-                            {
-                                visits.TryGetValue(move.target, out var destinationVisits);
-                                traversals.TryGetValue(Connection(pos, move.target), out var uses);
-                                return new MoveOption
-                                {
-                                    id = move.id,
-                                    x = move.target.x,
-                                    y = move.target.y,
-                                    visits = destinationVisits,
-                                    traversals = uses,
-                                    cellType = maze.GetCellType(move.target),
-                                    backtrack = previousCell == move.target
-                                };
-                            })
-                            .ToArray();
-                        var options = string.Join(", ", moves.Select(move =>
-                            $"{move.id} -> ({move.x}, {move.y}): type={move.cellType}, visits={move.visits}, traversals={move.traversals}, backtrack={move.backtrack}"));
-                        TraceStep(result, $"Step {result.moves + 1} at {pos}, previous={previousCell?.ToString() ?? "none"}; options: {options}");
-                        if (!moves.Any(move => move.IsWalkable)) throw new InvalidOperationException("noAvailableMoves");
-
-                        string choice;
-                        var state = new SolverState
-                        {
-                            x = pos.x,
-                            y = pos.y,
-                            step = result.moves + 1,
-                            moves = moves,
-                            recentActions = recentActions.ToArray()
-                        };
-                        using (var request = CancellationTokenSource.CreateLinkedTokenSource(cancel.Token))
-                        {
-                            request.CancelAfter(TimeSpan.FromSeconds(settings.requestSeconds));
-                            try
-                            {
-                                choice = await model.DecideAsync(state, settings, request.Token);
-                                request.Token.ThrowIfCancellationRequested();
-                            }
-                            catch (OperationCanceledException) when (!cancel.IsCancellationRequested && request.IsCancellationRequested)
-                            {
-                                TraceStep(result, $"Step {state.step}: decision request timed out");
-                                throw new InvalidOperationException("requestTimeout");
-                            }
-                            catch (OperationCanceledException)
-                            {
-                                var reason = token.IsCancellationRequested || lifetime.IsCancellationRequested
-                                    ? "cancelled" : "deadlineExceeded";
-                                TraceStep(result, $"Step {state.step}: decision request ended ({reason})");
-                                throw;
-                            }
-                        }
-
-                        if (!moves.Any(move => move.IsWalkable && move.id == choice))
-                            throw new InvalidOperationException("invalidModelChoice");
-                        TraceStep(result, $"Step {state.step} at {pos}: {model.GetType().Name} chose {choice}");
-                        cancel.Token.ThrowIfCancellationRequested();
-                        var index = Array.IndexOf(Names, choice);
-                        var target = pos + Directions[index];
-                        if (!player.TryMove(Directions[index])) throw new InvalidOperationException("moveRejected");
-                        var moveStart = Time.realtimeSinceStartup;
-                        while (player.IsMoving)
-                        {
-                            cancel.Token.ThrowIfCancellationRequested();
-                            if (Time.realtimeSinceStartup - moveStart > settings.moveSeconds) throw new InvalidOperationException("moveTimeout");
-                            await Task.Yield();
-                        }
-                        if (player.Cell != target) throw new InvalidOperationException("unexpectedPosition");
-                        var connection = Connection(pos, target);
-                        traversals.TryGetValue(connection, out var count);
-                        traversals[connection] = count + 1;
-                        previousCell = pos;
-                        if (recentActions.Count == 4) recentActions.Dequeue();
-                        recentActions.Enqueue(choice);
-                        TraceStep(result, $"Step {result.moves + 1} arrived: {pos} -> {choice} -> {target}");
-                        result.moves++;
-                    }
-                    result.status = "Completed";
+                    if (settings.maxMoves > 0 && result.moves >= settings.maxMoves)
+                        throw new InvalidOperationException("actionBudgetExceeded");
+                    var state = new SolverState(match, recentActions);
+                    var requestStart = Time.realtimeSinceStartup;
+                    string choice = await Decide(model, state, settings, result, run.Token);
+                    run.Token.ThrowIfCancellationRequested();
+                    if (game.Match != match) throw new InvalidOperationException("arenaChanged");
+                    if (!state.Actions.TryGetValue(choice ?? "", out var action))
+                        throw new InvalidOperationException("invalidModelChoice");
+                    if (!game.Advance(action)) throw new InvalidOperationException("actionRejected");
+                    result.moves++;
+                    if (recentActions.Count == 8) recentActions.Dequeue();
+                    recentActions.Enqueue(choice);
+                    result.journal.Add($"tick={match.Tick}; situation={state.Situation}; action={choice}; " +
+                        $"requestMs={(Time.realtimeSinceStartup - requestStart) * 1000:0}; position={match.Player}; " +
+                        $"enemies={match.LivingEnemies}; outcome={match.Outcome}");
+                    await Task.Yield();
                 }
-                catch (OperationCanceledException) { result.status = "Failed"; result.reason = token.IsCancellationRequested || lifetime.IsCancellationRequested ? "cancelled" : "deadlineExceeded"; }
-                catch (Exception e) { result.status = "Failed"; result.reason = e.Message; }
-                finally { player.ManualInputEnabled = previousInput; running = false; result.seconds = Time.realtimeSinceStartup - start; }
+                result.status = match.Outcome == ArenaOutcome.Won ? "Completed" : "Defeated";
+                result.reason = match.Outcome.ToString();
+            }
+            catch (OperationCanceledException)
+            {
+                result.status = "Failed";
+                result.reason = token.IsCancellationRequested || lifetime.IsCancellationRequested ? "cancelled" : "deadlineExceeded";
+            }
+            catch (Exception error)
+            {
+                result.status = "Failed";
+                result.reason = error.Message;
+            }
+            finally
+            {
+                if (!lifetime.IsCancellationRequested && game.Match == match) game.SetSolverControl(false);
+                running = false;
+                result.seconds = Time.realtimeSinceStartup - start;
             }
             return result;
         }
-        static (Vector2Int, Vector2Int) Connection(Vector2Int from, Vector2Int to)
-        {
-            return from.x < to.x || (from.x == to.x && from.y < to.y) ? (from, to) : (to, from);
-        }
 
-        static void TraceStep(MazeSolverResult result, string message)
+        private static async Task<string> Decide(IMazeDecisionModel model, SolverState state,
+            MazeSolverSettings settings, MazeSolverResult result, CancellationToken token)
         {
-            result.journal.Add(message);
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-            Debug.Log("[MazeSolver] " + message);
-#endif
+            for (int attempt = 0; ; attempt++)
+            {
+                using var request = CancellationTokenSource.CreateLinkedTokenSource(token);
+                request.CancelAfter(TimeSpan.FromSeconds(settings.requestSeconds));
+                var start = Time.realtimeSinceStartupAsDouble;
+                result.requests++;
+                try
+                {
+                    var choice = await model.DecideAsync(state, settings, request.Token);
+                    request.Token.ThrowIfCancellationRequested();
+                    return choice;
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested && request.IsCancellationRequested)
+                {
+                    if (attempt > 0) throw new InvalidOperationException("requestTimeout");
+                }
+                catch (JevMazeClient.RetryableError) when (attempt == 0) { }
+                finally
+                {
+                    result.requestMilliseconds += (Time.realtimeSinceStartupAsDouble - start) * 1000;
+                }
+                await Task.Delay(500, token);
+            }
         }
 
         public void Dispose() { lifetime.Cancel(); }

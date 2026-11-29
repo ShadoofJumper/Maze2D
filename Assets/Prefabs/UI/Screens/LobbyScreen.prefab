@@ -825,7 +825,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: Setup lobby
+  m_text: Arena setup
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2100000, guid: e73a58f6e2794ae7b1b7e50b7fb811b0, type: 2}
@@ -1321,7 +1321,7 @@ MonoBehaviour:
   _playButton: {fileID: 8145436082782878858}
   _heightInput: {fileID: 8920584213972612303}
   _widthInput: {fileID: 7149267037057955874}
-  _exitNumberInput: {fileID: 3247942698663144998}
+  _seedInput: {fileID: 3247942698663144998}
   _oversideWarningText: {fileID: 6842090930905606468}
 --- !u!1 &2313885773561593888
 GameObject:
@@ -1427,7 +1427,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: 'Exit number:'
+  m_text: 'Seed:'
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}

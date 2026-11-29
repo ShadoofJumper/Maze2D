@@ -1,12 +1,8 @@
-﻿using GameCore.Controllers;
-using GameCore.Entity.Factory;
+using GameCore.Arena;
+using GameCore.Controllers;
 using GameCore.Models;
 using GameCore.Services;
 using GameCore.Services.GameMechanicsService;
-using GameCore.Services.GameTimerService;
-using GameCore.Services.InputService;
-using GameCore.Services.MazeControllerService;
-using GameCore.Services.SceneControllerService;
 using UI.HUD;
 using UnityEngine;
 using Zenject;
@@ -17,30 +13,18 @@ namespace GameCore.Installers
     {
         [SerializeField] private HUDView _hudView;
         [SerializeField] private SceneView _sceneView;
+        [SerializeField] private ArenaRules _arenaRules = new ArenaRules();
 
         public override void InstallBindings()
         {
-            Container.BindInterfacesAndSelfTo<GameCore.MazeSolver.MazeSolver>().AsSingle();
-            //game session model initialization
-            Container.Bind<GameSessionModel>().AsSingle().NonLazy();
-
+            Container.BindInstance(Instantiate(_sceneView));
+            Container.BindInstance(Instantiate(_hudView));
+            Container.BindInstance(_arenaRules);
+            Container.Bind<GameSessionModel>().AsSingle();
+            Container.BindInterfacesAndSelfTo<GameMechanicsService>().AsSingle();
             Container.BindInterfacesAndSelfTo<GameSessionService>().AsSingle().NonLazy();
-            Container.BindInterfacesAndSelfTo<GameMechanicsService>().AsSingle().NonLazy();
-            Container.BindInterfacesAndSelfTo<InputService>().AsSingle();
-            Container.BindInterfacesAndSelfTo<MazeControllerService>().AsSingle();
-            Container.BindInterfacesAndSelfTo<GameTimerService>().AsSingle().NonLazy();
-            //Container.BindInterfacesAndSelfTo<PlayerPrefsGameProgressService>().AsSingle().NonLazy();
-
-            //HUD MVC entry point
-            var hudView = GameObject.Instantiate(_hudView);
-            Container.Bind<HUDView>().FromInstance(hudView).AsSingle();
             Container.BindInterfacesAndSelfTo<HUDController>().AsSingle().NonLazy();
-            
-            var sceneView = GameObject.Instantiate(_sceneView);
-            Container.BindInterfacesAndSelfTo<SceneControllerService>().AsSingle();
-            Container.Bind<ISceneView>().FromInstance(sceneView.GetComponent<SceneView>()).AsSingle().WhenInjectedInto<SceneControllerService>();
-            
-            Container.BindInterfacesTo<PlayerFactory>().AsSingle().WhenInjectedInto<GameMechanicsService>();
+            Container.BindInterfacesAndSelfTo<GameCore.MazeSolver.MazeSolver>().AsSingle();
         }
     }
 }

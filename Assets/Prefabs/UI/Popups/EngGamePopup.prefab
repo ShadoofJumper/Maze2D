@@ -515,7 +515,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: You compelte the \n  MAZE!
+  m_text: Victory
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2100000, guid: fb50eaf41a2d9fb41a1864b3d99972b0, type: 2}
@@ -1042,6 +1042,7 @@ MonoBehaviour:
   _closeButton: {fileID: 0}
   isModal: 0
   isModalClose: 0
+  _resultTitle: {fileID: 1462263785}
   _sessionTime: {fileID: 553140172}
   _stepsUsed: {fileID: 5831562320863457824}
   _restartButton: {fileID: 1304280045}

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using GameCore;
 using GameCore.Models;
 using Plugins.Core.UI;
@@ -24,7 +24,9 @@ namespace UI.HUD
         public void Initialize()
         {
             _view.OnExitClickAction += OnExitClicked;
-            _model.OnStepsChanged += _view.SetSteps;
+            _model.OnLivingEnemiesChanged += _view.SetLivingEnemies;
+            _view.SetLivingEnemies(_model.LivingEnemies);
+            _view.SetTime(_model.TimePast.minutes, _model.TimePast.seconds);
             _model.OnTimeChanged += _view.SetTime;
         }
 
@@ -35,7 +37,7 @@ namespace UI.HUD
 
         public void Dispose()
         {
-            _model.OnStepsChanged -= _view.SetSteps;
+            _model.OnLivingEnemiesChanged -= _view.SetLivingEnemies;
             _model.OnTimeChanged -= _view.SetTime;
             
             _view.OnExitClickAction -= OnExitClicked;

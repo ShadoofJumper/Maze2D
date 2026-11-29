@@ -1,100 +1,111 @@
 using System;
-using GameCore.Data;
-using GameCore.Entity.Factory;
-using GameCore.Entity.Player;
+using GameCore.Arena;
+using GameCore.Controllers;
 using GameCore.Models;
-using GameCore.Services.GameTimerService;
-using GameCore.Services.MazeControllerService;
-using GameCore.Services.SceneControllerService;
 using UnityEngine;
+using Zenject;
 
 namespace GameCore.Services.GameMechanicsService
 {
-    /// <summary>
-    /// Responsible for game mechanics logic and manage of the game progress
-    /// </summary>
-    public class GameMechanicsService : IGameMechanicsService, IDisposable
+    public sealed class GameMechanicsService : IGameMechanicsService, ITickable, IDisposable
     {
-        private MazeConfig _mazeConfig;
-        private IMazeControllerService _mazeControllerService;
-        private ISceneControllerService _sceneControllerService;
-        private IPlayerFactory _playerFactory;
-        private GameSessionModel _gameSessionModel;
-        
-        private PlayerEntityController _player;
-        public PlayerEntityController Player => _player;
-        public bool IsComplete { get; private set; }
+        private readonly GameSetupService setup;
+        private readonly GameSessionModel session;
+        private readonly SceneView scene;
+        private readonly ArenaRules rules;
+        private ArenaPresentation presentation;
+        private float accumulator;
+        private bool pendingBomb;
+        private ArenaAction pendingMove;
+        private ArenaFixture? fixture;
 
+        public ArenaMatch Match { get; private set; }
+        public bool SolverControlsMatch { get; private set; }
         public Action OnGameComplete { get; set; }
-        
-        public GameMechanicsService(GameSetupService gameSetupService, 
-            IMazeControllerService mazeControllerService, 
-            ISceneControllerService sceneControllerService,
-            IPlayerFactory playerFactory,
-            GameSessionModel sessionModel)
+
+        public GameMechanicsService(GameSetupService setup, GameSessionModel session, SceneView scene, ArenaRules rules)
         {
-            _mazeControllerService = mazeControllerService;
-            _mazeConfig = gameSetupService.MazeConfig;
-            _sceneControllerService = sceneControllerService;
-            _playerFactory = playerFactory;
-            _gameSessionModel = sessionModel;
+            this.setup = setup;
+            this.session = session;
+            this.scene = scene;
+            this.rules = rules;
         }
-        
+
         public void StartGame()
         {
-            DisposePlayer();
-            IsComplete = false;
-            CreateMaze();
-            CreatePlayer();
-            SetCameraInMazeCenter();
-        }
-        
-        private void CreatePlayer()
-        {
-            _player = _playerFactory.Create();
-            var playerPos = _mazeControllerService.MazeCoordToWorld(_mazeControllerService.MazeCenter);
-            _player.SetForcePosition(playerPos);
-            _player.OnSuccessStep += OnSuccessStep;
+            var config = setup.MazeConfig;
+            int seed = config.Seed ?? Environment.TickCount;
+            fixture = setup.PendingFixture;
+            setup.PendingFixture = null;
+            CreateMatch(seed);
+            if (fixture.HasValue) SetSolverControl(true);
         }
 
-        private void OnSuccessStep(Vector2 mazeCell)
+        public void RestartGame() => CreateMatch(Match.Seed);
+
+        private void CreateMatch(int seed)
         {
-            _gameSessionModel.Steps += 1;
-            CheckForTheWin(mazeCell);
+            presentation?.Dispose();
+            var config = setup.MazeConfig;
+            Match = fixture.HasValue ? ArenaFixtures.Create(fixture.Value, seed, rules) :
+                ArenaMatch.Generate(config.Width, config.Height, seed, rules);
+            presentation = new ArenaPresentation(scene, Match);
+            SetSolverControl(false);
+            PublishState();
         }
 
-        private void CheckForTheWin(Vector2 mazeCell)
+        public void SetSolverControl(bool enabled)
         {
-            if (_mazeControllerService.IsCellIsExit(mazeCell))
+            SolverControlsMatch = enabled;
+            accumulator = 0;
+            pendingBomb = false;
+            pendingMove = ArenaAction.Wait;
+        }
+
+        public void Tick()
+        {
+            if (SolverControlsMatch || Match == null || Match.Outcome != ArenaOutcome.Playing) return;
+            pendingBomb |= Input.GetKeyDown(KeyCode.Space);
+            var pressed = ReadMovement(Input.GetKeyDown);
+            if (pressed != ArenaAction.Wait) pendingMove = pressed;
+            accumulator += Time.deltaTime;
+            while (accumulator >= ArenaMatch.TickSeconds && Match.Outcome == ArenaOutcome.Playing)
             {
-                IsComplete = true;
-                OnGameComplete?.Invoke();
+                accumulator -= ArenaMatch.TickSeconds;
+                var command = pendingBomb ? ArenaAction.PlaceBomb :
+                    pendingMove != ArenaAction.Wait ? pendingMove : ReadMovement(Input.GetKey);
+                if (pendingBomb) pendingBomb = false;
+                else pendingMove = ArenaAction.Wait;
+                Advance(Match.CanAct(command) ? command : ArenaAction.Wait);
             }
         }
-        
-        private void CreateMaze()
+
+        private static ArenaAction ReadMovement(Func<KeyCode, bool> pressed)
         {
-            _mazeControllerService.CreateTheMaze(_mazeConfig);
+            if (pressed(KeyCode.W) || pressed(KeyCode.UpArrow)) return ArenaAction.Up;
+            if (pressed(KeyCode.S) || pressed(KeyCode.DownArrow)) return ArenaAction.Down;
+            if (pressed(KeyCode.A) || pressed(KeyCode.LeftArrow)) return ArenaAction.Left;
+            if (pressed(KeyCode.D) || pressed(KeyCode.RightArrow)) return ArenaAction.Right;
+            return ArenaAction.Wait;
         }
 
-        private void SetCameraInMazeCenter()
+        public bool Advance(ArenaAction command)
         {
-            _sceneControllerService.SetCameraPosition(_mazeControllerService.MazeCenter);
+            if (!Match.Advance(command)) return false;
+            PublishState();
+            if (Match.Outcome != ArenaOutcome.Playing) OnGameComplete?.Invoke();
+            return true;
         }
 
-        public void Dispose()
+        private void PublishState()
         {
-            DisposePlayer();
+            presentation.Draw(Match);
+            session.Steps = Match.Steps;
+            session.LivingEnemies = Match.LivingEnemies;
+            int seconds = Mathf.CeilToInt(Match.RemainingTicks * ArenaMatch.TickSeconds);
+            session.TimePast = (seconds / 60, seconds % 60);
         }
 
-        private void DisposePlayer()
-        {
-            if (_player == null)
-                return;
-
-            _player.OnSuccessStep -= OnSuccessStep;
-            _player.Dispose();
-            _player = null;
-        }
+        public void Dispose() => presentation?.Dispose();
     }
 }

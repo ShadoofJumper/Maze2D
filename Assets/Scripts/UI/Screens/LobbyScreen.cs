@@ -1,4 +1,3 @@
-using System;
 using GameCore;
 using GameCore.Data;
 using GameCore.Services;
@@ -11,46 +10,41 @@ using Zenject;
 
 namespace UI.Screens
 {
-    public class LobbyScreen: ScreenUIElement<object>
+    public class LobbyScreen : ScreenUIElement<object>
     {
         [SerializeField] private Button _exitButton;
         [SerializeField] private Button _playButton;
-
         [SerializeField] private TMP_InputField _heightInput;
         [SerializeField] private TMP_InputField _widthInput;
-        [SerializeField] private TMP_InputField _exitNumberInput;
-
+        [SerializeField] private TMP_InputField _seedInput;
         [SerializeField] private TextMeshProUGUI _oversideWarningText;
-        
+
         public Button PlayButton => _playButton;
         public TMP_InputField WidthInput => _widthInput;
         public TMP_InputField HeightInput => _heightInput;
-        public TMP_InputField ExitsInput => _exitNumberInput;
-        private IUIManager _uiManager;
-        private GameSetupService _gameSetupService;
-        private MazeConfig _currentMazeConfig;
-        
+        public TMP_InputField SeedInput => _seedInput;
+        private IUIManager ui;
+        private GameSetupService setup;
+
         [Inject]
         public void Construct(IUIManager uiManager, GameSetupService gameSetupService)
         {
-            _uiManager = uiManager;
-            _gameSetupService = gameSetupService;
+            ui = uiManager;
+            setup = gameSetupService;
         }
-        
+
         public override void Initialize()
         {
-            SetupMazeSettingsView();
-            SetupMazeWarningText();
-            _currentMazeConfig = _gameSetupService.MazeConfig;
-            _oversideWarningText.gameObject.SetActive(false);
-        }
-        
-        private void SetupMazeSettingsView()
-        {
-            var config = _gameSetupService.MazeConfig;
+            var config = setup.MazeConfig;
             _heightInput.text = config.Height.ToString();
             _widthInput.text = config.Width.ToString();
-            _exitNumberInput.text = config.NumberOfExits.ToString();
+            _seedInput.characterLimit = 11;
+            _seedInput.text = config.Seed?.ToString() ?? "";
+            _oversideWarningText.text =
+                $"Width {GameConstants.MinMazeWidth}–{GameConstants.MaxMazeWidth}, " +
+                $"height {GameConstants.MinMazeHeight}–{GameConstants.MaxMazeHeight}. " +
+                "Use a whole number for the seed or leave it blank.";
+            _oversideWarningText.gameObject.SetActive(false);
         }
 
         protected override void OnShow()
@@ -66,55 +60,29 @@ namespace UI.Screens
             _exitButton.onClick.RemoveListener(OnExitLobby);
             _playButton.onClick.RemoveListener(OnPlay);
         }
-        
+
         private void OnPlay()
         {
-            if (!TryGetInputMazeSettings())
+            int seed = 0;
+            bool randomSeed = string.IsNullOrWhiteSpace(_seedInput.text);
+            if (!int.TryParse(_widthInput.text, out int width) ||
+                !int.TryParse(_heightInput.text, out int height) ||
+                width < GameConstants.MinMazeWidth || width > GameConstants.MaxMazeWidth ||
+                height < GameConstants.MinMazeHeight || height > GameConstants.MaxMazeHeight ||
+                (!randomSeed && !int.TryParse(_seedInput.text, out seed)))
             {
                 _oversideWarningText.gameObject.SetActive(true);
                 return;
             }
-            _gameSetupService.SetCustomMazeConfig(_currentMazeConfig);
-            _gameSetupService.Play();
+            _oversideWarningText.gameObject.SetActive(false);
+            setup.SetCustomMazeConfig(new MazeConfig { Width = width, Height = height, Seed = randomSeed ? null : seed });
+            setup.Play();
             Hide();
         }
-        
-        private bool TryGetInputMazeSettings()
-        {
-            MazeConfig customMazeConfig = new MazeConfig()
-            {
-                Width = int.Parse(_widthInput.text),
-                Height = int.Parse(_heightInput.text),
-                NumberOfExits = int.Parse(_exitNumberInput.text)
-            };
 
-            if (!ValidateMazeConfig(customMazeConfig))
-            {
-                return false;
-            }
-            
-            _currentMazeConfig = customMazeConfig;
-            return true;
-        }
-
-        private bool ValidateMazeConfig(MazeConfig mazeConfig)
-        {
-            return mazeConfig.Height is <= GameConstants.MaxMazeHeight and >= GameConstants.MinMazeHeight 
-                   && mazeConfig.Width is <= GameConstants.MaxMazeWidth and >= GameConstants.MinMazeWidth 
-                   && mazeConfig.NumberOfExits is <= GameConstants.MaxMazeExitNumbers and >= GameConstants.MinMazeExitNumbers;
-        }
-
-        private void SetupMazeWarningText()
-        {
-            _oversideWarningText.text =
-                $"Sorry, here are limits for the maze size: \n{GameConstants.MinMazeWidth - 1} > width < {GameConstants.MaxMazeWidth + 1}\n" +
-                $" {GameConstants.MinMazeHeight - 1} > height < {GameConstants.MaxMazeHeight + 1}\n" +
-                $" {GameConstants.MinMazeExitNumbers - 1} > number of exits < {GameConstants.MaxMazeExitNumbers + 1}.";
-        }
-        
         private void OnExitLobby()
         {
-            _uiManager.Get<MainMenuScreen>().Show(null);
+            ui.Get<MainMenuScreen>().Show(null);
             Hide();
         }
     }

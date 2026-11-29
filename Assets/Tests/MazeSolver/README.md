@@ -1,34 +1,25 @@
-# MazeSolver
+# MazeSolver arena tests
 
-MazeSolver runs from the gameplay SceneContext. The Maze QA menu is available
-in Unity Editor and local Development Builds and offers offline and JEV runs.
+**Arena QA** reports whether the running Unity process can see `JEV_API_KEY`. Set it to your existing TypeSafe Console key and restart Unity after changing it. MazeSolver uses `https://api.typesafe.ai/v1/systemone` with the default model `jev-latest`.
 
-## JEV setup
+## Run the live Jev test
 
-Create a Windows user environment variable named `JEV_API_KEY` with your existing
-API key from https://console.typesafe.ai/keys, then restart Unity (and Rider or Unity Hub if it launches the
-Editor). The Maze QA menu displays whether Unity can see the variable. Keep the
-value in the environment, outside the Git checkout and Unity assets.
+In **Window → General → Test Runner → PlayMode**, select `MazeFlowTests.LiveJevPlaysLargestArena` and run that test individually. It loads the main menu, opens the lobby, sets the production maximum dimensions and seed 42, then starts the generated arena. The lobby accepts 20 × 15 and the grid generator rounds the width up to 21.
 
-The JEV client uses TypeSafe's `https://api.typesafe.ai/v1/systemone`. The
-default model is `jev-latest`. Each move starts with one Choice request. The
-state includes all four adjacent cell types, local visit and traversal counts,
-and up to four recent directions. JEV chooses among walkable directions and
-is instructed to enter an adjacent exit or keep exploring. The Unity Console logs the request
-and response bodies with the step number and HTTP status. Headers are omitted
-and any literal occurrence of the key in a body is redacted.
+To launch the test from PowerShell with Unity closed for this project:
 
-## Verification
+```powershell
+$unity = 'C:\Program Files\Unity\Hub\Editor\6000.3.10f1\Editor\Unity.exe'
+& $unity -projectPath "$PWD" -runTests -testPlatform PlayMode `
+  -testFilter '^MazeSolverTests\.MazeFlowTests\.LiveJevPlaysLargestArena$' `
+  -testResults "$PWD\Temp\JevPlayMode.xml" -logFile "$PWD\Temp\JevPlayMode.log"
+```
 
-- EditMode `MazeProtocolTests` covers adjacent cell types, walkable directions, and
-  response parsing.
-- PlayMode `MazeFlowTests` covers the offline flow, an invalid direction,
-  cancellation, and a JEV integration flow.
-- Run the `MazeSolverAIIntegration` category separately with `JEV_API_KEY` set.
-  It makes live requests that consume credits. The scenario requests a
-  15×10 maze at seed 42 (normalized to 15×11) and requires a JEV decision for
-  each move. The 5×5 scenario uses the offline decision model. Use the Console to
-  inspect JEV calls and token usage returned by TypeSafe.
+Run the command from the project root. Add `-batchmode -nographics` to run without the editor window.
 
-`MazeSolverSettings` configures model, request, run and movement deadlines, and
-move budget. Defaults are 30s, 300s, 5s, and eight times the generated maze area.
+Jev chooses one action per simulated tick. A victory or an in-game defeat counts as a completed test. Invalid choices, API failures, and solver timeouts fail the test. The Console and test log report the outcome, actions, request count, and latency. The test is explicit because it consumes Jev credits, and it skips if Unity cannot see the key.
+
+## Offline checks
+
+- **Edit Mode** `MazeProtocolTests` covers action filtering, TypeSafe response parsing, seeded NPC movement, timed hazards, and scripted victory on the escape and route fixtures.
+- **Play Mode** `MazeFlowTests` covers scene flow, victory, defeat, restart, invalid choices, and cancellation on the largest arena with stubbed Jev responses.

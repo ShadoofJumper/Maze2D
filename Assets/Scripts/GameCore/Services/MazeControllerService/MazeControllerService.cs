@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using GameCore.Controllers.MazeBuilder;
 using GameCore.Data;
 using GameCore.Services.SceneControllerService;
@@ -42,8 +42,8 @@ namespace GameCore.Services.MazeControllerService
         
         public void CreateTheMaze(MazeConfig mazeConfig)
         {
-            LastGenerationSeed = GenerationSeed ?? _setup.GenerationSeed ?? Environment.TickCount;
-            MazeGenerator mazeGenerator = new MazeGenerator(mazeConfig.Width, mazeConfig.Height, mazeConfig.NumberOfExits, LastGenerationSeed);
+            LastGenerationSeed = GenerationSeed ?? _setup.MazeConfig.Seed ?? Environment.TickCount;
+            MazeGenerator mazeGenerator = new MazeGenerator(mazeConfig.Width, mazeConfig.Height, 1, LastGenerationSeed);
             _currentMaze = mazeGenerator.Generate();
             BuildMazeView(_currentMaze);
             _mazeCenter = new Vector3(mazeGenerator.StartCell.x, mazeGenerator.StartCell.y, 0);

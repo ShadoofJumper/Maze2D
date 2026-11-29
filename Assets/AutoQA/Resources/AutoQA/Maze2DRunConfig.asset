@@ -13,7 +13,6 @@ MonoBehaviour:
   m_Name: Maze2DRunConfig
   m_EditorClassIdentifier: 
   initialScene: MainMenuScene
-  ollaya: {fileID: 11400000, guid: 6cdbc905a6e8439494b99749f285f830, type: 2}
   maxSteps: 30
   totalTimeoutSeconds: 120
   readinessTimeoutSeconds: 15

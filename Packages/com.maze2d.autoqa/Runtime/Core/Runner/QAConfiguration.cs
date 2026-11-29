@@ -7,7 +7,7 @@ using UnityEngine;
 namespace AutoQA
 {
     [Serializable] public sealed class QAStep { public string semanticKey, kind = "click", expectedValue; }
-    public sealed class QARunOverrides { public float? actionDelaySeconds, totalTimeoutSeconds; }
+    public sealed class QARunOverrides { public float? actionDelaySeconds, totalTimeoutSeconds; public string goal; }
     [Serializable] public sealed class QARunStatus
     {
         public string runId, scenarioId, state, code, description, artifactPath;

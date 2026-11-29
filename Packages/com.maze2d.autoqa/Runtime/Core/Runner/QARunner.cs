@@ -48,12 +48,12 @@ namespace AutoQA
         public event Action<QARunStatus> StatusChanged, RunCompleted;
         static double Now => Time.realtimeSinceStartupAsDouble;
         public void Initialize(RuntimeFacade value) { if (current != null && !current.IsTerminal) throw new InvalidOperationException("Run active"); runtime = value; }
-        public string StartRun(QAScenario source, QARunOverrides overrides = null, IDecisionPolicy decisionPolicy = null, string requestedRunId = null)
+        Func<bool> successCheck;
+        public string StartRun(QAScenario source, QARunOverrides overrides = null, IDecisionPolicy decisionPolicy = null, string requestedRunId = null, Func<bool> verifySuccess = null)
         {
             if (current != null && !current.IsTerminal) throw new InvalidOperationException("runAlreadyActive");
             if (runtime == null || !source) throw new ArgumentException("Missing runtime or scenario");
             source.Validate();
-            if (decisionPolicy == null) { if (!source.config.ollaya) throw new ArgumentException("Missing Ollaya settings"); source.config.ollaya.Validate(); }
             var copy = Instantiate(source.config);
             if (overrides?.actionDelaySeconds != null) copy.delayBetweenActionsSeconds = overrides.actionDelaySeconds.Value;
             if (overrides?.totalTimeoutSeconds != null) copy.totalTimeoutSeconds = overrides.totalTimeoutSeconds.Value;
@@ -62,7 +62,9 @@ namespace AutoQA
             if (!Guid.TryParseExact(id, "N", out _) || runs.ContainsKey(id)) { Destroy(copy); throw new ArgumentException("Invalid or duplicate runId"); }
             config = copy;
             scenario = Instantiate(source);
-            policy = decisionPolicy ?? new OllayaPolicy(source.config.ollaya);
+            policy = decisionPolicy ?? new JevPolicy();
+            successCheck = verifySuccess;
+            if (!string.IsNullOrWhiteSpace(overrides?.goal)) scenario.goal = overrides.goal;
             cancellation = new CancellationTokenSource(); history.Clear(); recentActions.Clear(); decision = null; ownsSession = false;
             current = new QARunStatus { runId = id, scenarioId = source.id, state = "Starting", actionDelaySeconds = config.delayBetweenActionsSeconds,
                 artifactPath = Path.Combine(Application.persistentDataPath, "AutoQA", "Runs", id) };
@@ -76,7 +78,6 @@ namespace AutoQA
                 Record("goal", scenario.goal);
                 Record("testData", scenario.testData ? scenario.testData.text : "");
                 Record("gameDescription", scenario.gameDescription ? scenario.gameDescription.text : "");
-                if (config.ollaya) Record("ollayaSettings", JsonUtility.ToJson(config.ollaya));
                 runtime.EndSession(); runtime.ConfigureScenario(scenario); loading = SceneManager.LoadSceneAsync(config.initialScene);
                 if (loading == null) throw new InvalidOperationException("Scene load not started");
                 Notify();
@@ -115,9 +116,9 @@ namespace AutoQA
                 var result = decision.GetAwaiter().GetResult(); decision = null;
                 Record("decision", JsonUtility.ToJson(result));
                 Debug.Log($"[AutoQA {current.runId}] AI decision: {JsonUtility.ToJson(result)}");
-                if (result?.error == "modelNoDecision" || result?.error == "noAvailableActions") { Finish("Stopped", result.error, "No next action; assess the game visually"); return; }
+                if (result?.error == "modelNoDecision" || result?.error == "noAvailableActions") { Finish(successCheck == null ? "Stopped" : "Failed", result.error, "No next action; assess the game visually"); return; }
                 if (result == null || result.error != null) { Finish("Error", result?.error ?? "invalidDecision", "Policy failed"); return; }
-                if (result.sequenceComplete) { Finish("Completed", "policyCompleted", "Policy finished; assess the game visually"); return; }
+                if (result.sequenceComplete) { Finish(successCheck == null ? "Completed" : "Failed", "policyCompleted", "Policy finished; assess the game visually"); return; }
                 var o = selectedObservation;
                 if (!o.availableActions.Any(a => a.actionId == result.actionId)) { Finish("Error", "invalidActionId", "Policy selected an unavailable candidate"); return; }
                 var chosen = o.availableActions.First(a => a.actionId == result.actionId);
@@ -152,7 +153,8 @@ namespace AutoQA
             Record("observation", JsonUtility.ToJson(observation));
             if (observation.readiness.status == "unavailable") { Finish("Error", "unavailable", observation.readiness.reason); return; }
             if (observation.readiness.status != "ready") return;
-            if (observation.availableActions.Count == 0) { Finish("Stopped", "noAvailableActions", "No available actions; assess the game visually"); return; }
+            if (successCheck?.Invoke() == true) { Finish("Passed", "goalVerified", "Purchase verified"); return; }
+            if (observation.availableActions.Count == 0) { Finish(successCheck == null ? "Stopped" : "Failed", "noAvailableActions", "No available actions; assess the game visually"); return; }
             if (Now < lastAction + current.actionDelaySeconds) { current.state = "Pacing"; Notify(); return; }
             if (current.steps >= config.maxSteps) { Finish("TimedOut", "stepLimit", "Step budget exceeded"); return; }
             selectedObservation = observation; current.state = "Deciding"; decisionStarted = Now;
@@ -195,6 +197,7 @@ namespace AutoQA
             {
                 try { trace?.Dispose(); } catch (Exception ex) { current.state = "Error"; current.code = "traceError"; current.description = ex.ToString(); }
                 Application.runInBackground = previousRunInBackground;
+                successCheck = null;
                 trace = null; cancellation?.Dispose(); cancellation = null; policy = null;
                 if (config) Destroy(config); if (scenario) Destroy(scenario);
                 Notify();

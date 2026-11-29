@@ -1,11 +1,11 @@
-﻿using Plugins.Core.Common.Services.GameProgressSaveService;
+using Plugins.Core.Common.Services.GameProgressSaveService;
 using UnityEngine;
 
 public class PlayerPrefsGameProgressService : IGameProgressService
 {
-    private const string StepsKey = "GameResult_Steps";
-    private const string TimeKeyM = "GameResult_TimeMinutes";
-    private const string TimeKeyS = "GameResult_TimeSeconds";
+    private const string StepsKey = "ArenaResult_Steps";
+    private const string TimeKeyM = "ArenaResult_TimeMinutes";
+    private const string TimeKeyS = "ArenaResult_TimeSeconds";
 
     public void Save(GameResultData result)
     {

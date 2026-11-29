@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: Maze2DStartGame
   m_EditorClassIdentifier: 
   id: maze2d.start-game
-  goal: Start gameplay with the maze parameters specified in testData
+  goal: Start gameplay with the arena parameters specified in testData
   testData: {fileID: 4900000, guid: b896cd451d7e4b0ca0fddaa82e3b066e, type: 3}
   gameDescription: {fileID: 4900000, guid: 031ab3c0e7c7e3a4dbead87046f98b3d, type: 3}
   config: {fileID: 11400000, guid: 2d8c1fd1aecc4ce8bb602f241e9542e3, type: 2}

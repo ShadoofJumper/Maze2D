@@ -70,7 +70,7 @@ namespace AutoQA.Maze2D.Editor
                 var bootstrap = Maze2DQABootstrap.Instance;
                 if (!bootstrap) bootstrap = new GameObject("AutoQA Test Session").AddComponent<Maze2DQABootstrap>();
                 bootstrap.Runner.StatusChanged -= SaveStatus; bootstrap.Runner.StatusChanged += SaveStatus;
-                bootstrap.Runner.StartRun(bootstrap.Catalog.Find(p.scenarioId), new QARunOverrides { actionDelaySeconds = p.delay == -1 ? (float?)null : p.delay,
+                bootstrap.StartRun(p.scenarioId, new QARunOverrides { actionDelaySeconds = p.delay == -1 ? (float?)null : p.delay,
                     totalTimeoutSeconds = p.timeout == -1 ? (float?)null : p.timeout }, requestedRunId: p.runId);
             }
             catch (Exception ex) { SessionState.SetString(StatusKey, JsonUtility.ToJson(new QARunStatus { runId = p.runId, state = "Error", code = "startupError", description = ex.ToString() })); }

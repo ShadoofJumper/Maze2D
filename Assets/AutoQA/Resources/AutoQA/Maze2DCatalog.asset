@@ -14,3 +14,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   scenarios:
   - {fileID: 11400000, guid: bee1cfeac9c64ed9999621920df0e9e2, type: 2}
+  - {fileID: 11400000, guid: 8eae08006e4f468285fc40424c4a7591, type: 2}

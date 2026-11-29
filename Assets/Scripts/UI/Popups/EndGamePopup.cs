@@ -1,9 +1,7 @@
-using System;
 using GameCore;
 using Plugins.Core.UI.Elements;
 using TMPro;
 using UniRx;
-using Unity.VisualScripting;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
@@ -12,17 +10,20 @@ namespace UI.Popups
 {
     public sealed class EndGamePopupArgs
     {
+        public readonly string Result;
         public readonly string SessionTime;
         public readonly string StepsUsed;
 
-        public EndGamePopupArgs(string sessionTime, string stepsUsed)
+        public EndGamePopupArgs(string result, string sessionTime, string stepsUsed)
         {
+            Result = result;
             SessionTime = sessionTime;
             StepsUsed = stepsUsed;
         }
     }
     public class EndGamePopup : PopupUIElement<EndGamePopupArgs, PopupOutputParameter>, IPopUp
     {
+        [SerializeField] private TextMeshProUGUI _resultTitle;
         [SerializeField] private TextMeshProUGUI _sessionTime;
         [SerializeField] private TextMeshProUGUI _stepsUsed;
         [SerializeField] private Button _restartButton;
@@ -30,9 +31,7 @@ namespace UI.Popups
 
         public bool ExitRequested { get; private set; }
         public Button ExitButton => _exitButton;
-
-        private const string _sessionTimeText = "Time: {0}";
-        private const string _stepsUsedText = "Steps: {0}";
+        public Button RestartButton => _restartButton;
 
         public override void Initialize()
         {
@@ -49,16 +48,10 @@ namespace UI.Popups
 
         protected override void OnDataInitialized()
         {
-            _sessionTime.text = String.Format(_sessionTimeText, Data.SessionTime);
-            _stepsUsed.text =String.Format(_stepsUsedText, Data.StepsUsed);
+            ExitRequested = false;
+            _resultTitle.text = Data.Result;
+            _sessionTime.text = $"Time: {Data.SessionTime}";
+            _stepsUsed.text = $"Steps: {Data.StepsUsed}";
         }
-        
-        protected override void OnHide()
-        {
-            _restartButton?.onClick.RemoveAllListeners();
-            _exitButton?.onClick.RemoveAllListeners();
-            base.OnHide();
-        }
-
     }
 }

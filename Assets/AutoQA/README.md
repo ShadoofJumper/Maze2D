@@ -1,9 +1,47 @@
 # Maze2D AutoQA integration
 
+## JEV and the shop scenario
+
+AutoQA and MazeSolver use the same TypeSafe Console key from `JEV_API_KEY`.
+The key must be present when Unity starts. AutoQA calls
+`https://api.typesafe.ai/v1/systemone` with `jev-latest` and reads `answers.action`.
+In the open Editor, use `unity command autoqa run --scenario-id maze2d.shop-buy`
+to run the shop scenario and `unity command autoqa status --run-id <id>` to check it.
+
+Build with **Tools > AutoQA > Build Windows QA Player** or pass
+`-batchmode -nographics -quit -executeMethod AutoQA.Maze2D.Editor.AutoQAPlayerVerification.BuildFromCommandLine`
+to Unity with the project closed. The executable is `Temp/AutoQAPlayer/Maze2D.exe`.
+
+- Launch the executable without arguments and click **TEST SHOP** in the main
+  menu to run the scenario and see its status.
+- To automate it outside Editor Play Mode, run from PowerShell:
+
+  ```powershell
+  $player = Start-Process Temp/AutoQAPlayer/Maze2D.exe -Wait -PassThru -ArgumentList @(
+      '-batchmode', '-nographics', '--autoqa-scenario', 'maze2d.shop-buy',
+      '--autoqa-goal', '"Open the Shop and confirm buying any available skin."'
+  )
+  $player.ExitCode
+  ```
+
+`--autoqa-goal` is optional. JEV chooses from currently available UGUI actions.
+The shop scenario verifies the purchase, active skin, removed card and closed
+confirmation in game state. Only `Passed` produces CLI exit code 0. It uses a fresh
+in-memory shop profile for each run. Normal **SHOP** purchases persist locally.
+
+Run artifacts are stored under `Application.persistentDataPath/AutoQA/Runs/<runId>`.
+`jevUnauthorized` points to the key, and `jevCreditsRequired` points to the account
+balance. The trace contains candidate selections and action results.
+
+The sections below document earlier AutoQA iterations. Ollaya configuration and
+its integration results are historical. JEV is the default decision policy.
+
 Runtime package: Packages/com.maze2d.autoqa. Game-specific providers and fixtures
 are under GameIntegration/Runtime. No QAContext descriptors are required or added
 to the game scenes. The shared game description is Config/GAME_DESCRIPTION.md;
 loading it into a model is deferred to the future Host.
+
+For Jev arena runs, see [MazeSolver arena tests](../Tests/MazeSolver/README.md).
 
 ## Run the first scenario
 
@@ -11,7 +49,7 @@ loading it into a model is deferred to the future Host.
 2. Open Assets/Scenes/MainMenuScene.unity and enter Play Mode.
 3. Choose Tools > AutoQA > Run Maze2D Scenario (Play Mode).
 4. The harness reloads MainMenuScene, creates an explicitly opted-in persistent
-   bootstrap, opens Lobby, sets width=8/height=7/exits=2 and starts gameplay.
+   bootstrap, opens Lobby, sets width=8/height=7/seed=42 and starts gameplay.
 5. Console reports success only after the game initialization signal and the
    configured-parameter oracle pass. Every wait has a 15-second deadline.
 
@@ -124,7 +162,7 @@ are under Temp; runtime run artifacts are under persistentDataPath as above.
 ## Goal-driven scenarios and local Ollaya
 
 Maze2DStartGame has a text goal and references Maze2DParameters.json (width,
-height, exits). Change that file or reference another JSON TextAsset to test other
+height, seed). Change that file or reference another JSON TextAsset to test other
 parameters. Maze2DAdapter validates ranges and uses the same requested values for
 UI candidates and the gameplay oracle; no 8/7/2 constants remain in the adapter.
 Already satisfied input values do not produce redundant setValue candidates.

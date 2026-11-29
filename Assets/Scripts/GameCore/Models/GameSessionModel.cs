@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 namespace GameCore.Models
 {
@@ -6,6 +6,20 @@ namespace GameCore.Models
     {
         public event Action<int> OnStepsChanged;
         public event Action<int, int> OnTimeChanged;
+
+        private int _livingEnemies;
+        public event Action<int> OnLivingEnemiesChanged;
+
+        public int LivingEnemies
+        {
+            get => _livingEnemies;
+            set
+            {
+                if (_livingEnemies == value) return;
+                _livingEnemies = value;
+                OnLivingEnemiesChanged?.Invoke(value);
+            }
+        }
 
         private int _steps;
         private int _minutes;

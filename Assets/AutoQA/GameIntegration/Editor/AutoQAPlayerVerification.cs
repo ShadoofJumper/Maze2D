@@ -10,6 +10,9 @@ namespace AutoQA.Maze2D.Editor
 {
     public static class AutoQAPlayerVerification
     {
+        [MenuItem("Tools/AutoQA/Build Windows QA Player")]
+        public static void BuildFromCommandLine() => Debug.Log(Build());
+
         public static string Build()
         {
             if (EditorApplication.isPlaying) throw new InvalidOperationException("Exit Play Mode before building");
@@ -30,7 +33,15 @@ namespace AutoQA.Maze2D.Editor
                 if (result.summary.result != BuildResult.Succeeded) throw new InvalidOperationException("Build failed: " + result.summary.result);
                 return output;
             }
-            finally { EditorSceneManager.RestoreSceneManagerSetup(setup); AssetDatabase.DeleteAsset(scenePath); }
+            finally
+            {
+                try
+                {
+                    if (setup.Any(entry => entry.isLoaded && entry.isActive))
+                        EditorSceneManager.RestoreSceneManagerSetup(setup);
+                }
+                finally { AssetDatabase.DeleteAsset(scenePath); }
+            }
         }
     }
 }

@@ -353,3 +353,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   _hudView: {fileID: 1905168917209750120, guid: c84838c0736c3b447a5770afbdf71b5a, type: 3}
   _sceneView: {fileID: 4198248014892113482, guid: 5dbeb05360fa7e24292f0f1bcc49f20e, type: 3}
+  _arenaRules:
+    timeSeconds: 120
+    fuseSeconds: 3
+    radius: 2
+    capacity: 2

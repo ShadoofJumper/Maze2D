@@ -1,85 +1,64 @@
-﻿using System;
-using GameCore.Models;
-using GameCore.Services.GameMechanicsService;
+using System;
+using GameCore.Arena;
+using ArenaMechanics = GameCore.Services.GameMechanicsService.GameMechanicsService;
 using Plugins.Core.Common.Services.GameProgressSaveService;
 using Plugins.Core.UI;
 using UI.Popups;
 using UnityEngine;
-using UnityEngine.SceneManagement;
-using Zenject;
 
+
+using Zenject;
 
 namespace GameCore.Services
 {
-    /// <summary>
-    /// Service get config for game session
-    /// Create session player
-    /// manager game complete
-    /// </summary>
-    public class GameSessionService : IDisposable, IInitializable
+    public sealed class GameSessionService : IDisposable, IInitializable
     {
-        private IGameMechanicsService _gameMechanicsService;
-        private IUIManager _uiManager;
-        private GameSessionModel _gameSessionModel;
-        private IGameProgressService _gameProgressService;
+        private readonly ArenaMechanics mechanics;
+        private readonly IUIManager ui;
+        private readonly IGameProgressService progress;
 
-        public GameSessionService(IGameMechanicsService gameMechanicsService, 
-            IUIManager uiManager,
-            GameSessionModel gameSessionModel,
-            IGameProgressService gameProgressService)
+        public GameSessionService(ArenaMechanics mechanics, IUIManager ui, IGameProgressService progress)
         {
-            _gameMechanicsService = gameMechanicsService;
-            _uiManager = uiManager;
-            _gameSessionModel = gameSessionModel;
-            _gameProgressService = gameProgressService;
+            this.mechanics = mechanics;
+            this.ui = ui;
+            this.progress = progress;
         }
 
         public void Initialize()
         {
-            _gameMechanicsService.StartGame();
-            _gameMechanicsService.OnGameComplete += GameComplete;
+            mechanics.OnGameComplete += GameComplete;
+            mechanics.StartGame();
         }
 
         private void GameComplete()
         {
-            var sessionTime = $"{_gameSessionModel.TimePast.minutes:00}:{_gameSessionModel.TimePast.seconds:00}";
-            var steps = _gameSessionModel.Steps.ToString();
-            SaveIfBestResult();
-            var popup = _uiManager.Get<EndGamePopup>();
-            popup.Show(new EndGamePopupArgs(sessionTime, steps)).SubscribeOnClose(
-                _ => { if (!popup.ExitRequested) RestartLevel(); });
-        }
-
-        private void SaveIfBestResult()
-        {
-            if (IsBestResult(_gameSessionModel.Steps, _gameSessionModel.TimePast))
+            var match = mechanics.Match;
+            int seconds = Mathf.CeilToInt(match.Tick * ArenaMatch.TickSeconds);
+            var elapsed = (seconds / 60, seconds % 60);
+            if (match.Outcome == ArenaOutcome.Won) SaveWin(match.Steps, elapsed);
+            var result = match.Outcome switch
             {
-                _gameProgressService.Save(new GameResultData(_gameSessionModel.Steps, _gameSessionModel.TimePast));
-            }
+                ArenaOutcome.Won => "Victory",
+                ArenaOutcome.Contact => "Defeat\nEnemy contact",
+                ArenaOutcome.Explosion => "Defeat\nCaught in a blast",
+                _ => "Defeat\nTime expired"
+            };
+            var popup = ui.Get<EndGamePopup>();
+            popup.Show(new EndGamePopupArgs(result, $"{elapsed.Item1:00}:{elapsed.Item2:00}", match.Steps.ToString()))
+                .SubscribeOnClose(_ =>
+                {
+                    if (!popup.ExitRequested) mechanics.RestartGame();
+                });
         }
 
-        private bool IsBestResult(int steps, (int, int) sessionTime)
+        private void SaveWin(int steps, (int, int) elapsed)
         {
-            var oldResult = _gameProgressService.Load();
-            if (oldResult == null)
-            {
-                return true;
-            }
-            var oldTimeInSeconds = oldResult.TimeSpent.Item1 * 60 + oldResult.TimeSpent.Item2;
-            var newTimeInSeconds = sessionTime.Item1 * 60 + sessionTime.Item2;
-
-            //check if all params is better, for simplicity
-            return steps < oldResult.Steps  && newTimeInSeconds < oldTimeInSeconds;
-        }
-        
-        private void RestartLevel()
-        {
-            SceneManager.LoadScene(Application.loadedLevel);
+            var old = progress.Load();
+            if (old == null || elapsed.CompareTo(old.TimeSpent) < 0 ||
+                (elapsed == old.TimeSpent && steps < old.Steps))
+                progress.Save(new GameResultData(steps, elapsed));
         }
 
-        public void Dispose()
-        {
-            
-        }
+        public void Dispose() => mechanics.OnGameComplete -= GameComplete;
     }
 }

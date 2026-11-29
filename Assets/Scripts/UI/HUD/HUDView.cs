@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -24,9 +24,9 @@ namespace UI.HUD
             _timer.text = $"{minutes:00}:{seconds:00}";
         }
         
-        public void SetSteps(int stepsCount)
+        public void SetLivingEnemies(int count)
         {
-            _stepsCounter.text = $"Steps: {stepsCount.ToString()}";
+            _stepsCounter.text = $"NPCs: {count}";
         }
 
         private void OnExitClick()

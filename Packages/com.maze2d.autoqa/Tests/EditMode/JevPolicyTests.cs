@@ -3,12 +3,12 @@ using NUnit.Framework;
 using UnityEngine;
 namespace AutoQA.Tests
 {
-    public class OllayaTests
+    public class JevPolicyTests
     {
         [Test] public void RequestEscapesIdsAndIncludesGoalDataAndDescription()
         {
             var o = new Observation(); o.availableActions.Add(new ActionCandidate { actionId = "id\"quoted", description = "Set width", semanticKey = "width" });
-            var json = OllayaPolicy.BuildRequest("laya", new DecisionRequest { goal = "Start gameplay", testData = "{\"width\":9}", gameDescription = "Rules", observation = o }, 6);
+            var json = JevPolicy.BuildRequest("jev-latest", new DecisionRequest { goal = "Start gameplay", testData = "{\"width\":9}", gameDescription = "Rules", observation = o });
             StringAssert.Contains("\"questions\":{\"action\":{\"type\":\"choice\"", json);
             StringAssert.Contains("id\\\"quoted", json);
             StringAssert.Contains("Start gameplay", json); StringAssert.Contains("Rules", json);
@@ -17,11 +17,12 @@ namespace AutoQA.Tests
         [Test] public void ResponseMustSelectOfferedAction()
         {
             var o = new Observation(); o.availableActions.Add(new ActionCandidate { actionId = "valid" });
-            var response = "{\"model\":\"laya:en\",\"answers\":{\"action\":{\"type\":\"choice\",\"choice\":\"valid\",\"confidence\":0.7}}}";
-            var parsed = OllayaPolicy.ParseResponse(response, o);
-            Assert.AreEqual("valid", parsed.actionId); Assert.AreEqual("laya:en", parsed.model); Assert.AreEqual(0.7f, parsed.confidence);
-            Assert.AreEqual("invalidModelChoice", OllayaPolicy.ParseResponse(response.Replace("valid", "invented"), o).error);
-            Assert.IsNotNull(OllayaPolicy.ParseResponse("not json", o).error);
+            var response = "{\"answers\":{\"action\":{\"type\":\"choice\",\"choice\":\"valid\",\"confidence\":0.7}}}";
+            var parsed = JevPolicy.ParseResponse(response, o, "jev-latest");
+            Assert.AreEqual("valid", parsed.actionId); Assert.AreEqual("jev-latest", parsed.model); Assert.AreEqual(0.7f, parsed.confidence);
+            Assert.AreEqual("invalidJevChoice", JevPolicy.ParseResponse(response.Replace("valid", "invented"), o, "jev-latest").error);
+            Assert.AreEqual("modelNoDecision", JevPolicy.ParseResponse(response.Replace("valid", "__no_action__"), o, "jev-latest").error);
+            Assert.IsNotNull(JevPolicy.ParseResponse("not json", o, "jev-latest").error);
         }
         [Test] public void ScenarioHasNoAuthoredSteps()
         {
@@ -32,3 +33,4 @@ namespace AutoQA.Tests
         }
     }
 }
+

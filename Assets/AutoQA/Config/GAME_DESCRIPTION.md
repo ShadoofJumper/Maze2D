@@ -1,11 +1,5 @@
-# Maze2D
+# Maze2D arena
 
-The main menu Play button opens the lobby. The lobby configures maze width,
-height and number of exits. Its Play button starts gameplay with those settings;
-Back returns to the menu. Width must be 5–20, height 5–15 and exits 1–5.
-In gameplay the player moves through the maze and wins by reaching an exit.
-The completion popup shows steps and elapsed time. Closing it restarts the level.
-The Exit button quits the application.
+Play opens the lobby. Set the width, height and seed from the test data, then select Play to enter the arena. Width accepts 5–20 and height accepts 5–15. Even dimensions round up to the next odd number. Leave the seed empty to generate a random arena. Exit in the lobby returns to the menu.
 
-Each test supplies its own goal and requested parameters separately. Configure
-the requested values in the lobby before starting gameplay.
+Use WASD or the arrow keys to move and Space to place a bomb. Eliminate both NPCs with blasts, then reach the open exit before the timer expires. Touching an enemy or a blast ends the run. The result popup offers Restart and Exit.

@@ -9,20 +9,22 @@ using UI.Screens;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using Zenject;
-using GameCore.Entity.Player;
+
 
 namespace AutoQA.Maze2D
 {
     public sealed class Maze2DAdapter : IGameContextProvider, IReadinessProvider, ITestDataProvider, ISemanticProvider, IScenarioConfigurationProvider
     {
-        [System.Serializable] sealed class Parameters { public int width, height, exits; }
+        [System.Serializable] sealed class Parameters { public int width, height, seed; }
         Parameters requested;
         public void ConfigureScenario(QAScenario scenario)
         {
+            requested = null;
+            if (scenario.id == Maze2DQABootstrap.ShopScenarioId) return;
             if (!scenario.testData) throw new System.ArgumentException("Maze2D requires a test-data JSON file");
             var data = JsonUtility.FromJson<Parameters>(scenario.testData.text);
-            if (data == null || data.width < 5 || data.width > 20 || data.height < 5 || data.height > 15 || data.exits < 1 || data.exits > 5)
-                throw new System.ArgumentException("Invalid Maze2D test data: width 5-20, height 5-15, exits 1-5");
+            if (data == null || data.width < 5 || data.width > 20 || data.height < 5 || data.height > 15)
+                throw new System.ArgumentException("Invalid arena test data: width 5-20 and height 5-15");
             requested = data;
         }
         static T Find<T>() where T : UnityEngine.Object => UnityEngine.Object.FindFirstObjectByType<T>();
@@ -38,12 +40,25 @@ namespace AutoQA.Maze2D
         public void CollectContext(Observation observation)
         {
             observation.screen = Find<LobbyScreen>() ? "Lobby" : Find<MainMenuScreen>() ? "MainMenu" : "Gameplay";
+            var shop = Find<SkinShop>();
+            if (shop && shop.IsOpen)
+            {
+                observation.screen = shop.IsConfirming ? "Purchase confirmation" : "Shop";
+                observation.gameContext.Add(new Fact("ownedSkins", SkinShop.OwnedCount.ToString()));
+                return;
+            }
             var setup = Setup;
             if (setup == null) return;
             var config = setup.MazeConfig;
             observation.gameContext.Add(new Fact("width", config.Width.ToString()));
             observation.gameContext.Add(new Fact("height", config.Height.ToString()));
-            observation.gameContext.Add(new Fact("exits", config.NumberOfExits.ToString()));
+            var match = Mechanics?.Match;
+            observation.gameContext.Add(new Fact("seed", (match?.Seed ?? config.Seed)?.ToString() ?? "random"));
+            if (match != null)
+            {
+                observation.gameContext.Add(new Fact("outcome", match.Outcome.ToString()));
+                observation.gameContext.Add(new Fact("livingEnemies", match.LivingEnemies.ToString()));
+            }
         }
         public Readiness GetReadiness()
         {
@@ -62,12 +77,14 @@ namespace AutoQA.Maze2D
         static bool GameplayInitialized()
         {
             var mechanics = Mechanics;
-            return mechanics != null && GameFieldReader.Read<PlayerEntityController>(mechanics, "_player") != null
-                && Find<PlayerEntityView>() && Camera.main;
+            return mechanics?.Match != null && Camera.main;
+
         }
         public string GetKey(Component target)
         {
             var menu = target.GetComponentInParent<MainMenuScreen>();
+            if (menu && menu.Shop && menu.Shop.IsOpen) return menu.Shop.ActionKey(target);
+            if (menu && (target.name == "menu.shop" || target.name == "menu.testShop")) return target.name;
             if (menu) return target == GameFieldReader.Read<Component>(menu, "_playButton") ? "menu.play" : target == GameFieldReader.Read<Component>(menu, "_exitGame") ? "menu.exit" : null;
             var lobby = target.GetComponentInParent<LobbyScreen>();
             if (!lobby) return null;
@@ -75,10 +92,14 @@ namespace AutoQA.Maze2D
             if (target == GameFieldReader.Read<Component>(lobby, "_exitButton")) return "lobby.back";
             if (target == GameFieldReader.Read<Component>(lobby, "_widthInput")) return "lobby.width";
             if (target == GameFieldReader.Read<Component>(lobby, "_heightInput")) return "lobby.height";
-            if (target == GameFieldReader.Read<Component>(lobby, "_exitNumberInput")) return "lobby.exits";
+            if (target == lobby.SeedInput) return "lobby.seed";
             return null;
         }
-        public bool IsAllowed(Component target) => !target.GetComponentInParent<QARunnerPanel>() && GetKey(target) != "menu.exit";
+        public bool IsAllowed(Component target)
+        {
+            var key = GetKey(target);
+            return key != null && key != "menu.exit" && key != "menu.testShop";
+        }
         public IEnumerable<string> GetValues(Component target)
         {
             if (requested == null) return System.Array.Empty<string>();
@@ -86,10 +107,9 @@ namespace AutoQA.Maze2D
             {
                 case "lobby.width": return new[] { requested.width.ToString() };
                 case "lobby.height": return new[] { requested.height.ToString() };
-                case "lobby.exits": return new[] { requested.exits.ToString() };
+                case "lobby.seed": return new[] { requested.seed.ToString() };
                 default: return System.Array.Empty<string>();
             }
         }
     }
 }
-

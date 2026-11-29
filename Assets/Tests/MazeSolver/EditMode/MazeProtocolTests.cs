@@ -1,114 +1,138 @@
 using System;
-using GameCore.Controllers.MazeBuilder;
+using System.Linq;
+using GameCore.Arena;
 using GameCore.MazeSolver;
 using NUnit.Framework;
 using UnityEngine;
 
 public class MazeProtocolTests
 {
-    [Serializable]
-    sealed class Request
-    {
-        public string model;
-        public RequestState state;
-        public RequestQuestions questions;
-    }
-
-    [Serializable]
-    sealed class RequestState
-    {
-        public Position position;
-        public Neighbor[] moves;
-        public string[] recentActions;
-    }
-
-    [Serializable]
-    sealed class Position { public int x, y; }
-
-    [Serializable]
-    sealed class Neighbor
-    {
-        public string id, cellType;
-        public int visits, traversals;
-        public bool backtrack;
-    }
-
-    [Serializable]
-    sealed class RequestQuestions { public RequestAction action; }
-
-    [Serializable]
-    sealed class RequestAction { public string type; }
-
     [Test]
-    public void RequestContainsOnlyEligibleMovesAndCompactState()
+    public void RequestContainsLegalActionsAndArenaState()
     {
-        var state = new SolverState
-        {
-            x = 1, y = 1, step = 8,
-            moves = new[]
-            {
-                new MoveOption { id = "North", x = 1, y = 2, cellType = MazeCellType.Floor, visits = 2, traversals = 1, backtrack = true },
-                new MoveOption { id = "East", x = 2, y = 1, cellType = MazeCellType.Exit },
-                new MoveOption { id = "South", x = 1, y = 0, cellType = MazeCellType.Wall },
-                new MoveOption { id = "West", x = 0, y = 1, cellType = MazeCellType.Wall }
-            },
-            recentActions = new[] { "West", "North", "East", "South" }
-        };
+        var match = ArenaFixtures.Create(ArenaFixture.Escape, 42, new ArenaRules());
+        var state = new SolverState(match, new[] { "wait" });
+        var json = JevMazeClient.BuildRequest(state, "test-model");
 
-        var settings = new MazeSolverSettings();
-        var json = JevMazeClient.BuildRequest(state, settings.model);
-        var request = JsonUtility.FromJson<Request>(json);
-        Assert.AreEqual("jev-latest", request.model);
-        Assert.AreEqual("choice", request.questions.action.type);
-        StringAssert.Contains("\"criteria\":{\"North\":\"Move North\",\"East\":\"Move East\"}", json);
-        StringAssert.DoesNotContain("\"step\"", json);
-        StringAssert.DoesNotContain("\"explored\"", json);
-
-        var sentState = request.state;
-        Assert.AreEqual(1, sentState.position.x);
-        Assert.AreEqual(1, sentState.position.y);
-        Assert.AreEqual(4, sentState.moves.Length);
-        Assert.AreEqual("North", sentState.moves[0].id);
-        Assert.AreEqual("East", sentState.moves[1].id);
-        Assert.AreEqual("Floor", sentState.moves[0].cellType);
-        Assert.AreEqual("Exit", sentState.moves[1].cellType);
-        Assert.AreEqual("Wall", sentState.moves[2].cellType);
-        Assert.AreEqual("Wall", sentState.moves[3].cellType);
-        Assert.AreEqual(2, sentState.moves[0].visits);
-        Assert.AreEqual(1, sentState.moves[0].traversals);
-        Assert.IsTrue(sentState.moves[0].backtrack);
-        CollectionAssert.AreEqual(state.recentActions, sentState.recentActions);
+        Assert.That(state.Actions.Keys, Is.EquivalentTo(new[] { "move_down", "move_left", "move_right", "place_bomb", "wait" }));
+        Assert.That(state.Situation, Is.EqualTo("enemy"));
+        StringAssert.Contains("\"type\":\"choice\"", json);
+        StringAssert.Contains("\"map\"", json);
+        StringAssert.Contains("\"exitOpen\":false", json);
+        StringAssert.Contains("\"recentActions\":[\"wait\"]", json);
     }
 
     [Test]
-    public void RequestIncludesTheOnlyWalkableDirection()
+    public void ImminentBlastChangesQuestionWithoutRemovingRiskyActions()
     {
-        var state = new SolverState
-        {
-            moves = new[]
-            {
-                new MoveOption { id = "North", cellType = MazeCellType.Wall },
-                new MoveOption { id = "East", cellType = MazeCellType.Wall },
-                new MoveOption { id = "South", cellType = MazeCellType.Wall },
-                new MoveOption { id = "West", cellType = MazeCellType.Floor }
-            }
-        };
-        StringAssert.Contains("\"criteria\":{\"West\":\"Move West\"}", JevMazeClient.BuildRequest(state, "jev-latest"));
+        var match = ArenaFixtures.Create(ArenaFixture.Escape, 42, new ArenaRules());
+        match.Advance(ArenaAction.PlaceBomb);
+        match.Advance(ArenaAction.Down);
+        match.Advance(ArenaAction.Down);
+        while (match.Tick < 11) match.Advance(ArenaAction.Wait);
+        var state = new SolverState(match, Array.Empty<string>());
+
+        Assert.That(state.Situation, Is.EqualTo("blast"));
+        Assert.That(state.Actions, Contains.Key("wait"));
+        Assert.That(state.Actions, Contains.Key("move_up"));
+        Assert.That(state.Actions, Contains.Key("move_right"));
+        var json = JevMazeClient.BuildRequest(state, "test-model");
+        StringAssert.Contains("Escape the upcoming blast", json);
+        StringAssert.Contains("\"wait\":{\"destination\":{\"x\":3,\"y\":1},\"ticksUntilBlast\":1,\"hitNextTick\":true}", json);
+        StringAssert.Contains("\"move_right\":{\"destination\":{\"x\":4,\"y\":1},\"ticksUntilBlast\":null,\"hitNextTick\":false}", json);
     }
 
     [Test]
-    public void AcceptsChoiceFromTypeSafeResponse()
+    public void AcceptsTypeSafeChoice()
     {
-        const string json = "{\"model\":\"jev-latest\",\"answers\":{\"action\":{\"type\":\"choice\",\"choice\":\"North\"}}}";
-        Assert.AreEqual("North", JevMazeClient.ParseResponse(json));
+        const string json = "{\"answers\":{\"action\":{\"type\":\"choice\",\"choice\":\"wait\"}}}";
+        Assert.That(JevMazeClient.ParseResponse(json), Is.EqualTo("wait"));
+        Assert.That(new MazeSolverSettings().model, Is.EqualTo("jev-latest"));
     }
 
-    [TestCase("not JSON", "invalidJevResponse")]
+    [TestCase("bad json", "invalidJevResponse")]
     [TestCase("{}", "invalidModelChoice")]
-    [TestCase("{\"answers\":{\"action\":{\"type\":\"choice\"}}}", "invalidModelChoice")]
-    [TestCase("{\"answers\":{\"action\":{\"type\":\"noul\",\"choice\":\"North\"}}}", "invalidModelChoice")]
-    public void RejectsInvalidTypeSafeResponse(string json, string reason)
+    [TestCase("{\"answers\":{\"action\":{\"type\":\"noul\",\"choice\":\"wait\"}}}", "invalidModelChoice")]
+    public void RejectsInvalidResponses(string json, string reason)
     {
-        Assert.AreEqual(reason, Assert.Throws<InvalidOperationException>(() => JevMazeClient.ParseResponse(json)).Message);
+        Assert.That(Assert.Throws<InvalidOperationException>(() => JevMazeClient.ParseResponse(json)).Message,
+            Is.EqualTo(reason));
+    }
+
+    [Test]
+    public void BombBlocksReentryAndChainsThroughOpenCells()
+    {
+        var tiles = new ArenaTile[7, 7];
+        tiles[3, 3] = ArenaTile.Block;
+        tiles[2, 1] = ArenaTile.Wall;
+        var match = new ArenaMatch(tiles, new Vector2Int(2, 2), new Vector2Int(6, 6),
+            Array.Empty<Vector2Int>(), 42, new ArenaRules());
+        match.Advance(ArenaAction.PlaceBomb);
+        match.Advance(ArenaAction.Right);
+        Assert.That(match.CanAct(ArenaAction.Left), Is.False);
+        match.Advance(ArenaAction.PlaceBomb);
+        match.Advance(ArenaAction.Right);
+        match.Advance(ArenaAction.Up);
+
+        var forecast = match.ForecastIgnitions().ToLookup(entry => entry.Cell);
+        Assert.That(forecast[new Vector2Int(3, 3)], Is.EquivalentTo(new[] { (new Vector2Int(3, 3), 12) }));
+        Assert.That(forecast.Contains(new Vector2Int(3, 4)), Is.False);
+        Assert.That(forecast.Contains(new Vector2Int(2, 1)), Is.False);
+        while (match.Tick < 12) match.Advance(ArenaAction.Wait);
+        Assert.That(match.Bombs, Is.Empty);
+        Assert.That(match.Tile(new Vector2Int(3, 3)), Is.EqualTo(ArenaTile.Floor));
+        Assert.That(match.Flames.ContainsKey(new Vector2Int(4, 2)), Is.True);
+        Assert.That(match.Outcome, Is.EqualTo(ArenaOutcome.Playing));
+    }
+
+    [Test]
+    public void EnemyContactAndTimeoutConcludeTheMatch()
+    {
+        var contact = ArenaFixtures.Create(ArenaFixture.Escape, 42, new ArenaRules());
+        contact.Advance(ArenaAction.Left);
+        Assert.That(contact.Outcome, Is.EqualTo(ArenaOutcome.Contact));
+
+        var timeout = new ArenaMatch(new ArenaTile[5, 5], Vector2Int.zero, Vector2Int.one,
+            Array.Empty<Vector2Int>(), 42, new ArenaRules { timeSeconds = 1 });
+        for (int i = 0; i < 4; i++) timeout.Advance(ArenaAction.Wait);
+        Assert.That(timeout.Outcome, Is.EqualTo(ArenaOutcome.TimeExpired));
+        Assert.That(timeout.Advance(ArenaAction.Wait), Is.False);
+    }
+
+    [TestCase(ArenaFixture.Escape)]
+    [TestCase(ArenaFixture.ClearRoute)]
+    public void FixedArenasAllowBlastEscapeAndVictory(ArenaFixture fixture)
+    {
+        var match = ArenaFixtures.Create(fixture, 42, new ArenaRules());
+        Assert.That(match.Advance(ArenaAction.PlaceBomb), Is.True);
+        Assert.That(match.Advance(ArenaAction.Down), Is.True);
+        Assert.That(match.Advance(ArenaAction.Down), Is.True);
+        Assert.That(match.Advance(ArenaAction.Right), Is.True);
+        for (int tick = 4; tick < 14; tick++)
+            Assert.That(match.Advance(ArenaAction.Wait), Is.True);
+
+        Assert.That(match.ExitOpen, Is.True);
+        Assert.That(match.Advance(ArenaAction.Left), Is.True);
+        while (match.Player != match.Exit)
+            Assert.That(match.Advance(ArenaAction.Up), Is.True);
+        Assert.That(match.Outcome, Is.EqualTo(ArenaOutcome.Won));
+    }
+
+    [Test]
+    public void SameSeedReproducesArenaAndNpcMovement()
+    {
+        var first = ArenaMatch.Generate(14, 10, 42, new ArenaRules());
+        var second = ArenaMatch.Generate(14, 10, 42, new ArenaRules());
+        for (int x = 0; x < first.Width; x++)
+        for (int y = 0; y < first.Height; y++)
+            Assert.That(first.Tile(new Vector2Int(x, y)), Is.EqualTo(second.Tile(new Vector2Int(x, y))));
+        for (int i = 0; i < 24; i++)
+        {
+            first.Advance(ArenaAction.Wait);
+            second.Advance(ArenaAction.Wait);
+            for (int j = 0; j < first.Enemies.Count; j++)
+                Assert.That(first.Enemies[j].Cell, Is.EqualTo(second.Enemies[j].Cell));
+            Assert.That(first.Outcome, Is.EqualTo(second.Outcome));
+        }
     }
 }
